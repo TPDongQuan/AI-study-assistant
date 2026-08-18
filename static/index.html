@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Study Assistant — Trợ lý ôn tập tài liệu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ── Design tokens ─────────────────────────────────────────── */
+:root{
+  --bg:       #0e1117;
+  --s0:       #161b25;   /* surface base */
+  --s1:       #1d2333;   /* surface raised */
+  --s2:       #252d40;   /* surface hover */
+  --border:   #2a3248;
+  --border-h: #3d4f70;
+  --text:     #e8e3d8;
+  --muted:    #7a8299;
+  --faint:    #3a4259;
+  --gold:     #c9a84c;   /* primary accent — học thuật */
+  --gold-dim: rgba(201,168,76,.12);
+  --gold-glow:rgba(201,168,76,.22);
+  --blue:     #4a9eff;   /* source / link */
+  --blue-dim: rgba(74,158,255,.10);
+  --green:    #4cbb82;
+  --red:      #e05b5b;
+  --f-display:"Syne",sans-serif;
+  --f-body:   "Inter",sans-serif;
+  --f-mono:   "JetBrains Mono",monospace;
+  --r:        10px;
+  --r-lg:     16px;
+  --shadow:   0 4px 24px rgba(0,0,0,.45);
+}
+
+/* ── Reset ─────────────────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--f-body);
+  min-height:100vh;
+  font-size:14px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ── Progress bar (top) ────────────────────────────────────── */
+#progress-bar{
+  position:fixed;top:0;left:0;right:0;height:2px;z-index:999;
+  background:linear-gradient(90deg,var(--gold),var(--blue));
+  transform:scaleX(0);transform-origin:left;
+  transition:transform .3s ease,opacity .4s ease;
+  opacity:0;
+}
+#progress-bar.running{opacity:1;}
+#progress-bar.done{transform:scaleX(1);opacity:0;transition:transform .15s ease,opacity .6s ease .1s;}
+
+/* ── Layout ────────────────────────────────────────────────── */
+.layout{
+  display:grid;
+  grid-template-columns:280px 1fr;
+  height:100vh;
+  overflow:hidden;
+}
+@media(max-width:800px){
+  .layout{grid-template-columns:1fr;height:auto;overflow:auto;}
+}
+
+/* ── Sidebar ───────────────────────────────────────────────── */
+.sidebar{
+  background:var(--s0);
+  border-right:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  overflow:hidden;
+  /* Signature: ánh đèn bàn học từ góc trên trái */
+  background-image:radial-gradient(ellipse 200px 160px at 20% -10%,rgba(201,168,76,.13),transparent);
+}
+
+.sidebar-inner{
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+  padding:28px 20px;
+  flex:1;
+  overflow-y:auto;
+  min-height:0;
+}
+.sidebar-inner::-webkit-scrollbar{width:4px;}
+.sidebar-inner::-webkit-scrollbar-thumb{background:var(--faint);border-radius:2px;}
+
+/* Brand */
+.brand{display:flex;flex-direction:column;gap:6px;}
+.brand-eyebrow{
+  font-family:var(--f-mono);
+  font-size:10px;
+  letter-spacing:.18em;
+  color:var(--gold);
+  text-transform:uppercase;
+  opacity:.85;
+}
+.brand-name{
+  font-family:var(--f-display);
+  font-size:22px;
+  font-weight:800;
+  letter-spacing:-.02em;
+  line-height:1.1;
+  background:linear-gradient(135deg,var(--text) 40%,var(--gold));
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.brand-desc{font-size:12px;color:var(--muted);line-height:1.4;}
+
+/* Upload */
+.upload-zone{
+  border:1.5px dashed var(--border);
+  border-radius:var(--r);
+  padding:20px 16px;
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .2s,background .2s,transform .15s;
+  display:block;
+  position:relative;
+  overflow:hidden;
+}
+.upload-zone::before{
+  content:"";
+  position:absolute;inset:0;
+  background:var(--gold-dim);
+  opacity:0;
+  transition:opacity .2s;
+}
+.upload-zone:hover::before,.upload-zone.dragover::before{opacity:1;}
+.upload-zone:hover,.upload-zone.dragover{border-color:var(--gold);}
+.upload-zone:active{transform:scale(.98);}
+.upload-zone input{display:none;}
+.upload-icon{font-size:22px;margin-bottom:8px;display:block;}
+.upload-label{font-size:13px;font-weight:600;color:var(--text);}
+.upload-hint{font-size:11px;color:var(--muted);margin-top:4px;font-family:var(--f-mono);}
+
+/* Upload status */
+.upload-status{
+  font-family:var(--f-mono);
+  font-size:11px;
+  color:var(--muted);
+  min-height:16px;
+  transition:color .2s;
+}
+.upload-status.ok{color:var(--green);}
+.upload-status.err{color:var(--red);}
+
+/* Doc list */
+.doc-section-label{
+  font-family:var(--f-mono);
+  font-size:10px;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:var(--faint);
+  padding-bottom:6px;
+  border-bottom:1px solid var(--border);
+}
+.doc-list{display:flex;flex-direction:column;gap:6px;}
+.doc-card{
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:10px 12px;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.doc-card:hover{border-color:var(--border-h);background:var(--s2);}
+.doc-card.active{
+  border-color:var(--gold);
+  background:var(--gold-dim);
+  box-shadow:0 0 0 1px var(--gold-glow);
+}
+.doc-card-row{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.doc-name{font-size:12px;font-weight:600;word-break:break-word;line-height:1.35;}
+.doc-meta{font-family:var(--f-mono);font-size:10px;color:var(--muted);}
+
+/* ── Buttons ───────────────────────────────────────────────── */
+.btn{
+  font-family:var(--f-body);
+  font-weight:600;
+  font-size:13px;
+  border:none;
+  border-radius:8px;
+  padding:9px 16px;
+  cursor:pointer;
+  transition:filter .15s,opacity .15s,transform .1s,box-shadow .15s;
+  white-space:nowrap;
+}
+.btn:active{transform:scale(.96);}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none!important;}
+
+.btn-primary{
+  background:var(--gold);
+  color:#1a1200;
+  box-shadow:0 0 0 0 var(--gold-glow);
+}
+.btn-primary:hover:not(:disabled){
+  filter:brightness(1.1);
+  box-shadow:0 0 16px var(--gold-glow);
+}
+.btn-ghost{
+  background:transparent;
+  color:var(--muted);
+  border:1px solid var(--border);
+}
+.btn-ghost:hover{color:var(--text);border-color:var(--border-h);}
+.btn-xs{padding:4px 9px;font-size:11px;border-radius:6px;}
+.btn-send{
+  background:var(--gold);
+  color:#1a1200;
+  border-radius:50%;
+  width:38px;height:38px;
+  padding:0;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+  font-size:16px;
+  box-shadow:0 2px 12px var(--gold-glow);
+  transition:filter .15s,transform .15s,box-shadow .15s;
+}
+.btn-send:hover:not(:disabled){filter:brightness(1.12);transform:scale(1.06);box-shadow:0 4px 20px var(--gold-glow);}
+.btn-send:disabled{opacity:.4;}
+
+/* ── Main area ─────────────────────────────────────────────── */
+.main{
+  display:flex;
+  flex-direction:column;
+  height:100vh;
+  overflow:hidden;
+  padding:32px 40px 24px;
+  gap:18px;
+}
+@media(max-width:640px){.main{padding:18px 16px;}}
+
+/* Empty state */
+.empty-state{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  flex:1;
+  gap:16px;
+  max-width:480px;
+}
+.empty-icon{font-size:36px;}
+.empty-title{
+  font-family:var(--f-display);
+  font-size:28px;
+  font-weight:700;
+  letter-spacing:-.02em;
+  line-height:1.15;
+  color:var(--text);
+}
+.empty-title span{color:var(--gold);}
+.empty-steps{display:flex;flex-direction:column;gap:10px;}
+.empty-step{
+  display:flex;align-items:flex-start;gap:12px;
+  font-size:13px;color:var(--muted);
+}
+.empty-step-num{
+  font-family:var(--f-mono);
+  font-size:10px;
+  color:var(--gold);
+  background:var(--gold-dim);
+  border:1px solid var(--gold-glow);
+  border-radius:50%;
+  width:20px;height:20px;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+  margin-top:1px;
+}
+
+/* Doc header */
+.doc-header{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  flex-shrink:0;
+  padding-bottom:2px;
+}
+.doc-header-left{display:flex;flex-direction:column;gap:3px;}
+.doc-title{
+  font-family:var(--f-display);
+  font-size:22px;
+  font-weight:700;
+  letter-spacing:-.02em;
+  line-height:1.15;
+}
+.doc-subtitle{
+  font-family:var(--f-mono);
+  font-size:10.5px;
+  color:var(--muted);
+  display:flex;gap:10px;flex-wrap:wrap;
+}
+.doc-subtitle span{
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:1px 6px;
+}
+
+/* Tabs */
+.tabs{
+  display:flex;
+  gap:0;
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.tab{
+  font-family:var(--f-mono);
+  font-size:11px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--muted);
+  background:none;
+  border:none;
+  padding:10px 18px;
+  cursor:pointer;
+  border-bottom:2px solid transparent;
+  transition:color .15s,border-color .15s;
+  position:relative;
+}
+.tab:hover{color:var(--text);}
+.tab.active{
+  color:var(--gold);
+  border-bottom-color:var(--gold);
+}
+
+/* Panels */
+.panel{display:none;flex:1;min-height:0;}
+.panel.active{display:flex;flex-direction:column;gap:14px;}
+
+/* Toolbar */
+.toolbar{
+  display:flex;gap:10px;align-items:center;
+  flex-wrap:wrap;flex-shrink:0;
+}
+.toolbar label{
+  font-size:12px;
+  color:var(--muted);
+  display:flex;align-items:center;gap:6px;
+}
+.toolbar input[type=number]{
+  width:60px;
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:6px;
+  color:var(--text);
+  font-family:var(--f-mono);
+  font-size:13px;
+  padding:6px 8px;
+}
+.toolbar input[type=number]:focus{outline:2px solid var(--gold);outline-offset:1px;}
+
+/* Result scroll area */
+.result-scroll{
+  flex:1;
+  height:0;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding-right:2px;
+}
+.result-scroll::-webkit-scrollbar{width:6px;}
+.result-scroll::-webkit-scrollbar-track{background:transparent;}
+.result-scroll::-webkit-scrollbar-thumb{background:var(--faint);border-radius:3px;}
+.result-scroll::-webkit-scrollbar-thumb:hover{background:var(--border-h);}
+
+/* Answer block (summary) */
+.answer-block{
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:20px 22px;
+  line-height:1.7;
+  white-space:pre-wrap;
+  font-size:13.5px;
+}
+
+/* Cards (flashcard / quiz) */
+.card{
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:16px 18px;
+  transition:border-color .15s,box-shadow .15s;
+}
+.card:hover{border-color:var(--border-h);}
+.card-q{font-weight:600;font-size:13.5px;margin-bottom:0;line-height:1.4;}
+.card-a{
+  color:var(--muted);
+  line-height:1.55;
+  font-size:13px;
+  margin-top:10px;
+  padding-top:10px;
+  border-top:1px solid var(--border);
+}
+.card-a.hidden{display:none;}
+.toggle-btn{
+  font-family:var(--f-mono);
+  font-size:10.5px;
+  color:var(--gold);
+  cursor:pointer;
+  margin-top:10px;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  opacity:.8;
+  transition:opacity .15s;
+  user-select:none;
+}
+.toggle-btn:hover{opacity:1;}
+
+/* Quiz choices */
+.quiz-choice{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  margin-top:6px;
+  cursor:pointer;
+  font-size:13px;
+  transition:border-color .15s,background .15s;
+}
+.quiz-choice:hover{border-color:var(--border-h);background:var(--s2);}
+.quiz-choice.correct{border-color:var(--green)!important;background:rgba(76,187,130,.08)!important;}
+.quiz-choice.wrong{border-color:var(--red)!important;background:rgba(224,91,91,.08)!important;}
+.choice-label{
+  font-family:var(--f-mono);
+  font-size:10px;
+  color:var(--gold);
+  background:var(--gold-dim);
+  border:1px solid var(--gold-glow);
+  border-radius:4px;
+  width:20px;height:20px;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+  font-weight:600;
+}
+.quiz-choice.correct .choice-label{background:rgba(76,187,130,.2);border-color:var(--green);color:var(--green);}
+.quiz-choice.wrong .choice-label{background:rgba(224,91,91,.15);border-color:var(--red);color:var(--red);}
+.explanation{
+  font-size:12px;color:var(--muted);
+  margin-top:10px;padding-top:8px;
+  border-top:1px dashed var(--border);
+  display:none;line-height:1.5;
+}
+
+/* Loading / error */
+.loading-row{
+  display:flex;align-items:center;gap:10px;
+  color:var(--muted);
+  font-family:var(--f-mono);
+  font-size:12px;
+}
+.spinner{
+  width:14px;height:14px;
+  border:2px solid var(--faint);
+  border-top-color:var(--gold);
+  border-radius:50%;
+  animation:spin .7s linear infinite;
+  flex-shrink:0;
+}
+@keyframes spin{to{transform:rotate(360deg);}}
+.error-box{
+  background:rgba(224,91,91,.08);
+  border:1px solid rgba(224,91,91,.35);
+  color:#f09090;
+  border-radius:var(--r);
+  padding:12px 14px;
+  font-size:13px;
+  line-height:1.5;
+}
+
+/* Sources */
+.sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;}
+.source-chip{
+  font-family:var(--f-mono);
+  font-size:10px;
+  color:var(--blue);
+  background:var(--blue-dim);
+  border:1px solid rgba(74,158,255,.25);
+  border-radius:5px;
+  padding:3px 8px;
+  cursor:default;
+  transition:background .15s,border-color .15s;
+  position:relative;
+}
+.source-chip:hover{
+  background:rgba(74,158,255,.18);
+  border-color:rgba(74,158,255,.5);
+}
+
+/* ── CHAT ──────────────────────────────────────────────────── */
+.chat-shell{
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  min-height:0;
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  background:var(--s0);
+  background-image:
+    radial-gradient(ellipse 55% 35% at 80% 100%,rgba(74,158,255,.04),transparent),
+    radial-gradient(ellipse 40% 30% at 10% 0%,rgba(201,168,76,.05),transparent);
+  overflow:hidden;
+  box-shadow:var(--shadow);
+}
+
+.chat-messages{
+  flex:1;
+  overflow-y:auto;
+  padding:22px 22px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  scroll-behavior:smooth;
+}
+.chat-messages::-webkit-scrollbar{width:6px;}
+.chat-messages::-webkit-scrollbar-track{background:transparent;}
+.chat-messages::-webkit-scrollbar-thumb{background:var(--faint);border-radius:3px;}
+.chat-messages::-webkit-scrollbar-thumb:hover{background:var(--border-h);}
+
+/* Empty chat */
+.chat-empty{
+  margin:auto;
+  text-align:center;
+  max-width:300px;
+  display:flex;flex-direction:column;gap:10px;
+}
+.chat-empty-icon{font-size:32px;}
+.chat-empty-title{
+  font-family:var(--f-display);
+  font-size:17px;font-weight:600;
+  color:var(--text);
+}
+.chat-empty-sub{font-size:12.5px;color:var(--muted);line-height:1.55;}
+
+/* Messages */
+.msg-row{
+  display:flex;gap:9px;max-width:86%;
+  animation:msg-in .22s ease both;
+}
+@keyframes msg-in{
+  from{opacity:0;transform:translateY(8px);}
+  to{opacity:1;transform:translateY(0);}
+}
+.msg-row.user{align-self:flex-end;flex-direction:row-reverse;}
+.msg-row.assistant{align-self:flex-start;}
+
+.avatar{
+  width:28px;height:28px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--f-mono);font-size:9.5px;font-weight:700;
+  flex-shrink:0;margin-top:2px;
+}
+.avatar.user{background:var(--gold);color:#1a1200;}
+.avatar.assistant{
+  background:var(--s2);
+  color:var(--blue);
+  border:1px solid var(--border);
+  font-size:9px;
+}
+
+.msg-content{display:flex;flex-direction:column;gap:5px;min-width:0;}
+.msg-row.user .msg-content{align-items:flex-end;}
+
+.bubble{
+  padding:11px 14px;
+  border-radius:14px;
+  font-size:13.5px;
+  line-height:1.6;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.msg-row.user .bubble{
+  background:var(--gold);
+  color:#1a1200;
+  border-bottom-right-radius:4px;
+  font-weight:500;
+}
+.msg-row.assistant .bubble{
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-bottom-left-radius:4px;
+  color:var(--text);
+}
+.bubble.error{
+  background:rgba(224,91,91,.08)!important;
+  border-color:rgba(224,91,91,.3)!important;
+  color:#f09090!important;
+}
+
+/* Typing indicator */
+.typing-dots{display:flex;gap:4px;align-items:center;padding:4px 2px;}
+.typing-dots span{
+  width:5px;height:5px;border-radius:50%;
+  background:var(--muted);
+  animation:dot-bounce 1.1s ease-in-out infinite;
+}
+.typing-dots span:nth-child(2){animation-delay:.16s;}
+.typing-dots span:nth-child(3){animation-delay:.32s;}
+@keyframes dot-bounce{
+  0%,60%,100%{transform:translateY(0);opacity:.4;}
+  30%{transform:translateY(-5px);opacity:1;}
+}
+
+/* Chat input bar */
+.chat-input-bar{
+  border-top:1px solid var(--border);
+  padding:12px 14px;
+  display:flex;gap:10px;align-items:flex-end;
+  background:var(--s0);
+  flex-shrink:0;
+}
+.chat-input-bar textarea{
+  flex:1;
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:10px;
+  color:var(--text);
+  font-family:var(--f-body);
+  font-size:13.5px;
+  padding:10px 13px;
+  resize:none;
+  min-height:40px;
+  max-height:130px;
+  line-height:1.45;
+  transition:border-color .15s;
+}
+.chat-input-bar textarea:focus{
+  outline:none;
+  border-color:var(--gold);
+  box-shadow:0 0 0 3px var(--gold-dim);
+}
+.chat-input-bar textarea::placeholder{color:var(--faint);}
+
+/* Chat footer */
+.chat-footer{
+  display:flex;justify-content:space-between;align-items:center;
+  font-size:11px;color:var(--faint);
+  flex-shrink:0;
+  font-family:var(--f-mono);
+}
+</style>
+</head>
+<body>
+
+<div id="progress-bar"></div>
+
+<div class="layout">
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+      <div class="brand">
+        <span class="brand-eyebrow">RAG · Embed · Retrieve · Generate</span>
+        <div class="brand-name">Study Assistant</div>
+        <div class="brand-desc">Upload tài liệu — hỏi đáp, tóm tắt, ôn thi ngay lập tức.</div>
+      </div>
+
+      <label class="upload-zone" id="uploadBox">
+        <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.xlsx,.xls,.csv,.pptx,.html,.htm,.epub"/>
+        <span class="upload-icon">📄</span>
+        <div class="upload-label">Chọn hoặc kéo thả tài liệu</div>
+        <div class="upload-hint">PDF · DOCX · TXT · MD · XLSX · XLS · CSV · PPTX · HTML · EPUB</div>
+      </label>
+      <div class="upload-status" id="uploadStatus"></div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="doc-section-label">Tài liệu đã tải lên</div>
+        <div class="doc-list" id="docList"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <main class="main" id="main">
+    <div class="empty-state">
+      <div class="empty-icon">🎓</div>
+      <div class="empty-title">Học nhanh hơn<br>với <span>AI</span></div>
+      <div class="empty-steps">
+        <div class="empty-step">
+          <div class="empty-step-num">1</div>
+          <div>Upload giáo trình, ebook hoặc ghi chú cá nhân (PDF, DOCX, TXT, XLSX, PPTX, CSV, EPUB…)</div>
+        </div>
+        <div class="empty-step">
+          <div class="empty-step-num">2</div>
+          <div>Hỏi đáp trực tiếp — AI trả lời có trích nguồn từ tài liệu của bạn</div>
+        </div>
+        <div class="empty-step">
+          <div class="empty-step-num">3</div>
+          <div>Tóm tắt, tạo flashcard và quiz để ôn thi hiệu quả hơn</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const API = "";
+let currentDoc = null;
+const chatHistories = {};
+const typingState   = {};
+
+/* ── Progress bar ───────────────────────────────────────────── */
+const pbar = document.getElementById("progress-bar");
+let pTimer;
+function progressStart(){
+  pbar.style.transition="none";
+  pbar.style.transform="scaleX(0)";
+  pbar.classList.remove("done");
+  pbar.classList.add("running");
+  void pbar.offsetWidth;
+  pbar.style.transition="transform 25s cubic-bezier(.05,1,.2,1)";
+  pbar.style.transform="scaleX(.85)";
+}
+function progressDone(){
+  pbar.style.transition="transform .2s ease";
+  pbar.style.transform="scaleX(1)";
+  clearTimeout(pTimer);
+  pTimer=setTimeout(()=>pbar.classList.add("done"),100);
+}
+
+function getHistory(id){if(!chatHistories[id])chatHistories[id]=[];return chatHistories[id];}
+
+/* ── Upload ─────────────────────────────────────────────────── */
+const fileInput   = document.getElementById("fileInput");
+const uploadBox   = document.getElementById("uploadBox");
+const uploadStatus= document.getElementById("uploadStatus");
+
+fileInput.addEventListener("change",()=>{if(fileInput.files.length)uploadFile(fileInput.files[0]);});
+["dragover","dragleave","drop"].forEach(evt=>{
+  uploadBox.addEventListener(evt,e=>{
+    e.preventDefault();
+    uploadBox.classList.toggle("dragover",evt==="dragover");
+  });
+});
+uploadBox.addEventListener("drop",e=>{if(e.dataTransfer.files.length)uploadFile(e.dataTransfer.files[0]);});
+
+async function uploadFile(file){
+  setStatus(`⏳ Đang xử lý "${file.name}"…`,"");
+  progressStart();
+  const form=new FormData();
+  form.append("file",file);
+  try{
+    const res=await fetch(`${API}/documents/upload`,{method:"POST",body:form});
+    const data=await res.json();
+    if(!res.ok)throw new Error(data.detail||"Upload thất bại");
+    setStatus(`✓ ${data.num_chunks} chunk · ${data.num_pages} trang`,"ok");
+    await loadDocuments();
+    selectDocument(data.doc_id);
+  }catch(err){
+    setStatus(`✗ ${err.message}`,"err");
+  }finally{
+    progressDone();
+    fileInput.value="";
+  }
+}
+function setStatus(msg,cls){
+  uploadStatus.textContent=msg;
+  uploadStatus.className="upload-status"+(cls?" "+cls:"");
+}
+
+/* ── Document list ──────────────────────────────────────────── */
+async function loadDocuments(){
+  const res=await fetch(`${API}/documents`);
+  const data=await res.json();
+  const list=document.getElementById("docList");
+  list.innerHTML="";
+  if(!data.documents.length){
+    list.innerHTML=`<div style="font-size:11px;color:var(--faint);font-family:var(--f-mono);">Chưa có tài liệu nào.</div>`;
+    return;
+  }
+  data.documents.forEach(doc=>{
+    const el=document.createElement("div");
+    el.className="doc-card"+(currentDoc&&currentDoc.doc_id===doc.doc_id?" active":"");
+    el.innerHTML=`
+      <div class="doc-card-row">
+        <div class="doc-name">${esc(doc.filename)}</div>
+        <button class="btn btn-ghost btn-xs" data-del="${doc.doc_id}">Xoá</button>
+      </div>
+      <div class="doc-meta">${doc.num_pages} trang · ${doc.num_chunks} chunk</div>`;
+    el.addEventListener("click",e=>{if(!e.target.dataset.del)selectDocument(doc.doc_id);});
+    el.querySelector("[data-del]").addEventListener("click",async e=>{
+      e.stopPropagation();
+      await fetch(`${API}/documents/${doc.doc_id}`,{method:"DELETE"});
+      delete chatHistories[doc.doc_id];
+      delete typingState[doc.doc_id];
+      if(currentDoc&&currentDoc.doc_id===doc.doc_id){currentDoc=null;renderEmpty();}
+      loadDocuments();
+    });
+    list.appendChild(el);
+  });
+}
+
+function selectDocument(docId){
+  fetch(`${API}/documents`).then(r=>r.json()).then(data=>{
+    currentDoc=data.documents.find(d=>d.doc_id===docId);
+    loadDocuments();
+    renderMain();
+  });
+}
+
+/* ── Main render ────────────────────────────────────────────── */
+function renderEmpty(){
+  document.getElementById("main").innerHTML=`
+    <div class="empty-state">
+      <div class="empty-icon">🎓</div>
+      <div class="empty-title">Học nhanh hơn<br>với <span>AI</span></div>
+      <div class="empty-steps">
+        <div class="empty-step"><div class="empty-step-num">1</div><div>Upload giáo trình, ebook hoặc ghi chú cá nhân (PDF, DOCX, TXT, XLSX, PPTX, CSV, EPUB…)</div></div>
+        <div class="empty-step"><div class="empty-step-num">2</div><div>Hỏi đáp trực tiếp — AI trả lời có trích nguồn từ tài liệu của bạn</div></div>
+        <div class="empty-step"><div class="empty-step-num">3</div><div>Tóm tắt, tạo flashcard và quiz để ôn thi hiệu quả hơn</div></div>
+      </div>
+    </div>`;
+}
+
+function renderMain(){
+  const main=document.getElementById("main");
+  main.innerHTML=`
+    <div class="doc-header">
+      <div class="doc-header-left">
+        <div class="doc-title">${esc(currentDoc.filename)}</div>
+        <div class="doc-subtitle">
+          <span>${currentDoc.num_pages} trang</span>
+          <span>${currentDoc.num_chunks} chunk</span>
+          <span style="color:var(--faint)">${currentDoc.doc_id}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="ask">💬 Hỏi đáp</button>
+      <button class="tab" data-tab="summary">📋 Tóm tắt</button>
+      <button class="tab" data-tab="flashcards">🃏 Flashcard</button>
+      <button class="tab" data-tab="quiz">🎯 Quiz</button>
+    </div>
+
+    <!-- Ask -->
+    <div class="panel active" id="panel-ask">
+      <div class="chat-shell">
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-bar">
+          <textarea id="questionInput" rows="1" placeholder='Hỏi về tài liệu này… VD: "Chương 2 nói gì về mạng neural?"'></textarea>
+          <button class="btn-send" id="askBtn" title="Gửi (Enter)">➤</button>
+        </div>
+      </div>
+      <div class="chat-footer">
+        <span>Enter gửi · Shift+Enter xuống dòng</span>
+        <button class="btn btn-ghost btn-xs" id="clearChatBtn">Xoá hội thoại</button>
+      </div>
+    </div>
+
+    <!-- Summary -->
+    <div class="panel" id="panel-summary">
+      <div class="toolbar">
+        <button class="btn btn-primary" id="summaryBtn">Tóm tắt tài liệu</button>
+      </div>
+      <div class="result-scroll" id="summaryResult"></div>
+    </div>
+
+    <!-- Flashcards -->
+    <div class="panel" id="panel-flashcards">
+      <div class="toolbar">
+        <label>Số thẻ <input type="number" id="numCards" value="10" min="1" max="50"></label>
+        <button class="btn btn-primary" id="flashcardBtn">Tạo flashcard</button>
+      </div>
+      <div class="result-scroll" id="flashcardResult"></div>
+    </div>
+
+    <!-- Quiz -->
+    <div class="panel" id="panel-quiz">
+      <div class="toolbar">
+        <label>Số câu <input type="number" id="numQuestions" value="5" min="1" max="30"></label>
+        <label>Số lựa chọn <input type="number" id="numChoices" value="4" min="2" max="6"></label>
+        <button class="btn btn-primary" id="quizBtn">Tạo quiz</button>
+      </div>
+      <div class="result-scroll" id="quizResult"></div>
+    </div>`;
+
+  /* Tab switching */
+  main.querySelectorAll(".tab").forEach(tab=>{
+    tab.addEventListener("click",()=>{
+      main.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+      main.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
+      tab.classList.add("active");
+      document.getElementById(`panel-${tab.dataset.tab}`).classList.add("active");
+      if(tab.dataset.tab==="ask")scrollBottom();
+    });
+  });
+
+  /* Chat */
+  const qi=document.getElementById("questionInput");
+  qi.addEventListener("input",()=>autoH(qi));
+  qi.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendQ();}});
+  document.getElementById("askBtn").addEventListener("click",sendQ);
+  document.getElementById("clearChatBtn").addEventListener("click",()=>{
+    chatHistories[currentDoc.doc_id]=[];
+    typingState[currentDoc.doc_id]=false;
+    renderChat();
+  });
+
+  document.getElementById("summaryBtn").addEventListener("click",runSummary);
+  document.getElementById("flashcardBtn").addEventListener("click",runFlashcards);
+  document.getElementById("quizBtn").addEventListener("click",runQuiz);
+
+  renderChat();
+}
+
+/* ── Helpers ────────────────────────────────────────────────── */
+function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+function autoH(el){el.style.height="auto";el.style.height=Math.min(el.scrollHeight,130)+"px";}
+function scrollBottom(){const el=document.getElementById("chatMessages");if(el)el.scrollTop=el.scrollHeight;}
+
+async function postJSON(url,body){
+  const res=await fetch(`${API}${url}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await res.json();
+  if(!res.ok)throw new Error(data.detail||"Có lỗi xảy ra");
+  return data;
+}
+
+function loadingHTML(msg){return`<div class="loading-row"><div class="spinner"></div><span>${msg}</span></div>`;}
+function errHTML(msg){return`<div class="error-box">⚠️ ${esc(msg)}</div>`;}
+
+/* ── Chat render ────────────────────────────────────────────── */
+function renderChat(){
+  const box=document.getElementById("chatMessages");
+  if(!box||!currentDoc)return;
+  const hist=getHistory(currentDoc.doc_id);
+  const typing=!!typingState[currentDoc.doc_id];
+
+  if(!hist.length&&!typing){
+    box.innerHTML=`
+      <div class="chat-empty">
+        <div class="chat-empty-icon">💬</div>
+        <div class="chat-empty-title">Bắt đầu hỏi đáp</div>
+        <div class="chat-empty-sub">Đặt câu hỏi về tài liệu. Hỏi nối tiếp được — AI nhớ ngữ cảnh hội thoại.</div>
+      </div>`;
+    return;
+  }
+
+  let html="";
+  hist.forEach(m=>{
+    if(m.role==="user"){
+      html+=`<div class="msg-row user">
+        <div class="avatar user">Bạn</div>
+        <div class="msg-content"><div class="bubble">${esc(m.content)}</div></div>
+      </div>`;
+    }else{
+      const chips=(m.sources&&m.sources.length)?`<div class="sources">${m.sources.map(s=>`<span class="source-chip" title="${esc(s.text_preview)}">Tr.${s.page} #${s.chunk_id} ${(s.score*100).toFixed(0)}%</span>`).join("")}</div>`:"";
+      html+=`<div class="msg-row assistant">
+        <div class="avatar assistant">AI</div>
+        <div class="msg-content">
+          <div class="bubble${m.error?" error":""}">${esc(m.content)}</div>
+          ${chips}
+        </div>
+      </div>`;
+    }
+  });
+
+  if(typing){
+    html+=`<div class="msg-row assistant">
+      <div class="avatar assistant">AI</div>
+      <div class="msg-content"><div class="bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div></div>
+    </div>`;
+  }
+
+  box.innerHTML=html;
+  scrollBottom();
+}
+
+async function sendQ(){
+  if(!currentDoc)return;
+  const input=document.getElementById("questionInput");
+  const sendBtn=document.getElementById("askBtn");
+  const q=input.value.trim();
+  const id=currentDoc.doc_id;
+  if(!q||typingState[id])return;
+
+  const hist=getHistory(id);
+  const histApi=hist.map(m=>({role:m.role,content:m.content}));
+  hist.push({role:"user",content:q});
+  input.value="";autoH(input);
+  typingState[id]=true;sendBtn.disabled=true;
+  renderChat();
+  progressStart();
+
+  try{
+    const data=await postJSON("/chat/ask",{doc_id:id,question:q,history:histApi});
+    hist.push({role:"assistant",content:data.answer,sources:data.sources});
+  }catch(err){
+    hist.push({role:"assistant",content:`${err.message}`,error:true});
+  }finally{
+    typingState[id]=false;sendBtn.disabled=false;
+    progressDone();renderChat();input.focus();
+  }
+}
+
+/* ── Summary ────────────────────────────────────────────────── */
+async function runSummary(){
+  const el=document.getElementById("summaryResult");
+  el.innerHTML=loadingHTML("Đang tóm tắt toàn bộ tài liệu…");
+  progressStart();
+  try{
+    const data=await postJSON("/study/summary",{doc_id:currentDoc.doc_id});
+    el.innerHTML=`<div class="answer-block">${esc(data.summary)}</div>`;
+  }catch(err){el.innerHTML=errHTML(err.message);}
+  finally{progressDone();}
+}
+
+/* ── Flashcards ─────────────────────────────────────────────── */
+async function runFlashcards(){
+  const num=parseInt(document.getElementById("numCards").value||"10",10);
+  const el=document.getElementById("flashcardResult");
+  el.innerHTML=loadingHTML(`Đang tạo ${num} flashcard…`);
+  progressStart();
+  try{
+    const data=await postJSON("/study/flashcards",{doc_id:currentDoc.doc_id,num_cards:num});
+    if(!data.flashcards.length){el.innerHTML=errHTML("Không tạo được flashcard nào.");return;}
+    el.innerHTML=data.flashcards.map((c,i)=>`
+      <div class="card">
+        <div class="card-q">${i+1}. ${esc(c.question)}</div>
+        <div class="card-a hidden">${esc(c.answer)}</div>
+        <span class="toggle-btn">▶ Hiện đáp án</span>
+      </div>`).join("");
+    el.querySelectorAll(".card").forEach(card=>{
+      const tog=card.querySelector(".toggle-btn");
+      const ans=card.querySelector(".card-a");
+      tog.addEventListener("click",()=>{
+        ans.classList.toggle("hidden");
+        tog.textContent=ans.classList.contains("hidden")?"▶ Hiện đáp án":"▼ Ẩn đáp án";
+      });
+    });
+  }catch(err){el.innerHTML=errHTML(err.message);}
+  finally{progressDone();}
+}
+
+/* ── Quiz ───────────────────────────────────────────────────── */
+async function runQuiz(){
+  const numQ=parseInt(document.getElementById("numQuestions").value||"5",10);
+  const numC=parseInt(document.getElementById("numChoices").value||"4",10);
+  const el=document.getElementById("quizResult");
+  el.innerHTML=loadingHTML(`Đang tạo ${numQ} câu hỏi trắc nghiệm…`);
+  progressStart();
+  try{
+    const data=await postJSON("/study/quiz",{doc_id:currentDoc.doc_id,num_questions:numQ,num_choices:numC});
+    if(!data.questions.length){el.innerHTML=errHTML("Không tạo được câu hỏi nào.");return;}
+    el.innerHTML=data.questions.map((q,i)=>`
+      <div class="card">
+        <div class="card-q">${i+1}. ${esc(q.question)}</div>
+        ${q.choices.map(ch=>`
+          <div class="quiz-choice" data-label="${ch.label}" data-correct="${q.correct_label}">
+            <span class="choice-label">${ch.label}</span><span>${esc(ch.text)}</span>
+          </div>`).join("")}
+        ${q.explanation?`<div class="explanation">💡 ${esc(q.explanation)}</div>`:""}
+      </div>`).join("");
+    el.querySelectorAll(".card").forEach(card=>{
+      card.querySelectorAll(".quiz-choice").forEach(ch=>{
+        ch.addEventListener("click",()=>{
+          if(card.dataset.answered)return;
+          card.dataset.answered="1";
+          const correct=ch.dataset.correct;
+          card.querySelectorAll(".quiz-choice").forEach(c=>{
+            if(c.dataset.label===correct)c.classList.add("correct");
+            else if(c===ch)c.classList.add("wrong");
+          });
+          const expl=card.querySelector(".explanation");
+          if(expl)expl.style.display="block";
+        });
+      });
+    });
+  }catch(err){el.innerHTML=errHTML(err.message);}
+  finally{progressDone();}
+}
+
+loadDocuments();
+</script>
+</body>
+</html>

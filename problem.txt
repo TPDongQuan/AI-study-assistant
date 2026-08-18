@@ -1,0 +1,55 @@
+1. 18/8:
+Hiện tại — AI "tự suy" dựa trên tài liệu, không có bước verify
+
+Nhìn vào flow thực tế trong code:
+
+Tài liệu chunks → ghép thành text → gửi LLM → LLM sinh JSON câu hỏi + đáp án
+
+Không có bước nào kiểm tra lại đáp án LLM sinh ra có khớp với tài liệu gốc không. LLM đọc nội dung rồi tự "bịa" câu hỏi và đáp án dựa trên hiểu biết của nó — đúng phần lớn nhưng có thể sai hoặc hallucinate nếu:
+
+Nội dung tài liệu mơ hồ, LLM diễn giải sai
+Tài liệu có số liệu/thuật ngữ chuyên ngành hiếm
+Context window bị cắt, LLM không đọc hết
+Giải pháp: thêm bước "Grounded Verification" sau khi sinh
+
+Mình nâng cấp extras.py với pipeline mới:
+
+Sinh câu hỏi → với mỗi câu, RETRIEVE chunk liên quan từ FAISS
+             → prompt LLM verify đáp án dựa trên chunk đó
+             → chỉ giữ câu nào verify PASS, loại câu verify FAIL
+
+Những gì pipeline hiện tại đảm bảo được
+
+Bước A — Generate: LLM đọc nội dung tài liệu → sinh câu hỏi + đáp án
+
+Bước B — Verify: Với mỗi câu, hệ thống:
+
+Lấy lại chunk liên quan nhất từ FAISS bằng cách embed câu hỏi + đáp án
+Cho LLM thứ hai đọc chunk đó và phán xét PASS / FAIL
+Câu FAIL bị loại (hoặc gắn cờ !) trước khi trả về cho bạn
+
+Nên câu nào hiện ra trong UI đều đã qua ít nhất 1 vòng kiểm tra.
+
+Những gì pipeline KHÔNG đảm bảo được
+
+Có 3 lỗ hổng cố hữu bạn cần biết:
+
+1. Cả Generate lẫn Verify đều dùng cùng 1 LLM
+
+Nếu LLM hiểu sai tài liệu ở bước sinh → nó cũng có thể hiểu sai ở bước verify → 2 lần sai nhất quán với nhau → vẫn ra PASS.
+
+2. Chunk retrieve không phải lúc nào cũng đúng
+
+Verify hoạt động tốt khi câu hỏi khớp với chunk được lấy ra. Nhưng nếu câu hỏi tổng hợp từ nhiều chỗ trong tài liệu, top-k chunk lấy ra có thể thiếu ngữ cảnh → LLM verify phán sai.
+
+3. Tài liệu scan/ảnh hoặc viết tắt chuyên ngành
+
+Nếu text extract kém chất lượng (PDF scan, ký hiệu toán học, bảng biểu), cả 2 bước đều bị ảnh hưởng.
+
+Thực tế nên kỳ vọng gì?
+Loại tài liệu	Độ tin cậy sau verify
+Văn bản thuần, rõ ràng (textbook, giáo trình)	~85–90%
+Tài liệu kỹ thuật, nhiều số liệu	~70–80%
+PDF scan hoặc nhiều bảng/hình	~50–65%
+
+Khuyến nghị thực tế: Dùng quiz để ôn tập nhanh và định hướng — không dùng để làm đề thi chính thức mà không có người đọc lại. Câu nào có dấu ! trong phần giải thích thì đọc lại tài liệu gốc trước khi tin.
