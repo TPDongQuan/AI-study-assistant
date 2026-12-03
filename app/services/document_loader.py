@@ -15,6 +15,11 @@ Bước 1 (phần a) — Ingest tài liệu: đọc file và extract text theo t
 
 Với tất cả loại không có trang vật lý rõ ràng, ta dùng "trang ảo"
 (gộp ~VIRTUAL_PAGE_CHARS ký tự mỗi trang) để vẫn có số liệu trích dẫn tương đối.
+
+Đọc file & trích xuất text từ nhiều định dạng tài liệu:
+Đây là bước đầu tiên trong toàn bộ pipeline trước cả chunking.py:
+- chịu trách nhiệm đọc file đó ra text thô, bất kể định dạng gốc là gì. 
+Output của file này (List[PageText]) chính là input mà chunk_pages() (đã phân tích ở lượt trước) nhận vào để cắt nhỏ tiếp.
 """
 import csv
 import io
@@ -23,18 +28,36 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
+'''
+Chỉ có PDF và PPTX có khái niệm "trang" vật lý rõ ràng
+Nhưng file .txt, .docx, .csv... vốn dĩ là một khối text liên tục, không có ranh giới trang tự nhiên
+Nếu không xử lý gì, sẽ không có số trang nào để đưa ra.
+-> Giải pháp: tự tạo ra "trang ảo" — cứ mỗi 1800 ký tự thì coi là hết 1 "trang".
+đủ dài để mang thông tin ý nghĩa cho 1 lần trích dẫn, nhưng không quá dài
+'''
 VIRTUAL_PAGE_CHARS = 1800  # ký tự mỗi "trang ảo" cho DOCX/TXT/CSV/...
 
 
 @dataclass
-class PageText:
+class PageText: # đơn vị dữ liệu đầu ra chung
     page: int   # số trang thật (PDF/PPTX) hoặc trang ảo
-    text: str
+    text: str # nội dung text của trang/slide/sheet đó, đã được làm sạch.
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _split_into_virtual_pages(full_text: str) -> List[PageText]:
+# Hai hàm helper dùng chung
+'''
+_clean(text) — làm sạch text thô:
+- Xử lý "rác định dạng": xuống dòng kiểu Windows (\r\n) lẫn Unix (\n), 
+nhiều dòng trống liên tiếp do lỗi format gốc, nhiều khoảng trắng/tab thừa do căn lề trong bảng biểu.
+làm sạch trước khi đưa vào chunking
+- Logic từng bước: (1) chuẩn hóa mọi kiểu xuống dòng về \n; 
+(2) nếu có từ 3 dòng trống liên tiếp trở lên, gộp lại còn tối đa 2 (giữ đoạn văn tách biệt nhưng không lãng phí); 
+(3) nhiều khoảng trắng/tab liên tiếp gộp về 1 khoảng trắng; (4) cắt khoảng trắng thừa ở đầu/cuối toàn bộ text.
+'''
+# hàm chia trang ảo
+def _split_into_virtual_pages(full_text: str) -> List[PageText]: 
+    # Input/Output: text: str (thô) 1 chuỗi text dài liên tục -> str (đã chuẩn hóa) danh sách các trang ảo, mỗi trang có page tăng dần từ 1.
     """Chia text dài thành các trang ảo ~VIRTUAL_PAGE_CHARS ký tự."""
     full_text = full_text.strip()
     if not full_text:
@@ -58,18 +81,36 @@ def _clean(text: str) -> str:
 
 # ── Extractors ────────────────────────────────────────────────────────────────
 
+'''
+Extract pdf:
+- Logic: dùng pdfplumber mở PDF, lặp qua từng trang thật (enumerate(..., start=1) để đánh số từ 1 thay vì 0), 
+extract text, làm sạch, chỉ giữ lại nếu có nội dung.
+- Vì sao giữ số trang thật (page=i) thay vì đánh số lại từ đầu: 
+người dùng có thể mở đúng trang đó trong file gốc để kiểm chứng
+dù có trang bị bỏ qua (không có text), số trang được citation vẫn là số trang thật trong file gốc, không phải số thứ tự sau khi lọc.
+'''
+
 def extract_pdf(path: str) -> List[PageText]:
     import pdfplumber
     pages: List[PageText] = []
     with pdfplumber.open(path) as pdf:
         for i, page in enumerate(pdf.pages, start=1):
-            text = page.extract_text() or ""
-            text = _clean(text)
+            # 1 dòng phòng thủ (defensive coding). có thể trả về None nếu trang đó không có text layer (ví dụ trang scan từ ảnh, không có chữ nhận dạng được)
+            text = page.extract_text() or "" 
+            text = _clean(text) 
             if text:
                 pages.append(PageText(page=i, text=text))
     return pages
 
-
+'''
+Extract docxs:
+- Logic: đọc riêng 2 loại nội dung — đoạn văn (doc.paragraphs) và bảng (doc.tables) — 
+vì thư viện python-docx cung cấp chúng dưới dạng 2 collection tách biệt trong object model.
+- Với bảng: mỗi hàng được join thành "cell1 | cell2 | ...", giữ được cấu trúc dạng bảng ở mức tối thiểu dưới dạng text tuyến tính.
+- Ghép tất cả parts (đoạn văn + hàng bảng) lại, làm sạch, rồi chia trang ảo
+- Điểm cần lưu ý (hạn chế thực tế của cách làm này): vì doc.paragraphs và doc.tables là 2 collection tách rời nhau, 
+thứ tự xuất hiện thật trong tài liệu gốc (ví dụ: đoạn văn A → bảng → đoạn văn B) không được giữ nguyên
+'''
 def extract_docx(path: str) -> List[PageText]:
     from docx import Document as DocxDocument
     doc = DocxDocument(path)
@@ -87,7 +128,10 @@ def extract_docx(path: str) -> List[PageText]:
     full_text = _clean("\n".join(parts))
     return _split_into_virtual_pages(full_text)
 
-
+'''
+- errors="ignore": nếu file có byte không hợp lệ với UTF-8 (ví dụ file gõ bằng encoding khác), thay vì crash toàn bộ, các byte lỗi sẽ bị bỏ qua thầm lặng. 
+Đây là lựa chọn ưu tiên "cố gắng đọc được càng nhiều càng tốt" hơn là "thất bại hoàn toàn".
+'''
 def extract_txt(path: str) -> List[PageText]:
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         full_text = f.read()
@@ -98,6 +142,14 @@ def extract_md(path: str) -> List[PageText]:
     """Markdown = text thuần, xử lý như TXT."""
     return extract_txt(path)
 
+'''
+Extract xlsx:
+Logic cốt lõi — tại sao không dump thẳng bảng ra text: LLM và embedding model đọc text theo dòng tuyến tính (linear), 
+không hiểu được cấu trúc lưới 2 chiều của bảng. Nếu chỉ nối các ô lại ("A B C"), 
+model sẽ không biết B là giá trị của cột nào. Giải pháp ở đây: lấy dòng đầu tiên làm header, 
+sau đó với mỗi dòng dữ liệu, build chuỗi dạng 
+"TênCột: giá_trị" — cách này giữ được ngữ cảnh cột-giá trị ngay trong text, giúp model hiểu đúng ý nghĩa dữ liệu (ví dụ "Điểm: 8.5" rõ nghĩa hơn nhiều so với chỉ "8.5" đứng một mình).
+'''
 
 def extract_xlsx(path: str) -> List[PageText]:
     """
@@ -175,7 +227,13 @@ def extract_xls(path: str) -> List[PageText]:
                                       text=f"[Sheet: {sheet_name}] " + sp.text))
     return pages
 
-
+'''
+Extract csv:
+- csv.Sniffer().sniff(sample): tự động phát hiện ký tự phân cách (delimiter) 
+— vì không phải mọi CSV đều dùng dấu phẩy (,); nhiều file xuất từ Excel ở khu vực châu Âu dùng dấu chấm phẩy (;). 
+Đọc trước 4096 byte đầu để "đánh hơi" định dạng, sau đó seek(0) để quay lại đầu file, 
+đọc lại từ đầu bằng DictReader với dialect đã phát hiện.
+'''
 def extract_csv(path: str) -> List[PageText]:
     """
     CSV — đọc bằng csv.DictReader để giữ header làm ngữ cảnh.
@@ -204,7 +262,12 @@ def extract_csv(path: str) -> List[PageText]:
     full_text = _clean("\n".join(rows_text))
     return _split_into_virtual_pages(full_text)
 
-
+'''
+Extract pptx:
+- Logic: với mỗi slide, ưu tiên đọc tiêu đề (title) trước, gắn nhãn [Slide N — Tiêu đề] 
+— cho model biết ngay slide này nói về chủ đề gì trước khi đọc phần nội dung chi tiết. 
+Sau đó lặp các shape còn lại (bỏ qua title đã xử lý, tránh lặp lại), đọc text từ text box và bảng (nếu có).
+'''
 def extract_pptx(path: str) -> List[PageText]:
     """
     PowerPoint — mỗi slide = 1 trang.
@@ -246,7 +309,13 @@ def extract_pptx(path: str) -> List[PageText]:
             pages.append(PageText(page=slide_idx, text=text))
     return pages
 
-
+'''
+Extract html (xóa các thẻ html):
+Vì sao chủ động xóa các tag script/style/nav/footer/header/aside trước khi lấy text: 
+đây là các phần không thuộc nội dung chính của trang — menu điều hướng, footer bản quyền, sidebar quảng cáo... 
+Nếu không loại bỏ, text trích xuất sẽ lẫn rất nhiều "rác" lặp đi lặp lại (menu giống nhau ở mọi trang của cùng 1 website), 
+làm loãng nội dung thật sự cần cho RAG.
+'''
 def extract_html(path: str) -> List[PageText]:
     """HTML/HTM — dùng BeautifulSoup để strip tags, giữ text có nghĩa."""
     from bs4 import BeautifulSoup
@@ -259,7 +328,13 @@ def extract_html(path: str) -> List[PageText]:
     text = _clean(soup.get_text(separator="\n"))
     return _split_into_virtual_pages(text)
 
-
+'''
+Extract epub:
+Logic: EPUB về bản chất là 1 tập hợp file HTML/XHTML đóng gói lại (mỗi "chapter" là 1 file riêng) — 
+nên cách xử lý bên trong mỗi item khá giống extract_html (dùng BeautifulSoup strip tag).
+- if len(text) > 50: đây là 1 heuristic filter: các "chapter" quá ngắn (dưới 50 ký tự) thường không phải nội dung thật, 
+mà là các trang phụ trợ như bìa sách (cover), mục lục điều hướng (nav), trang bản quyền...
+'''
 def extract_epub(path: str) -> List[PageText]:
     """EPUB — dùng EbookLib, mỗi chapter/item có text = 1 "trang"."""
     import ebooklib
@@ -282,6 +357,14 @@ def extract_epub(path: str) -> List[PageText]:
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
+'''
+EXTRACTOR_MAP — dùng dict thay vì chuỗi if/elif: đây là kỹ thuật gọi là dispatch table (bảng điều phối). 
+Trong Python, hàm là "công dân hạng nhất" (first-class object) — có thể gán hàm làm giá trị trong dict, 
+sau đó gọi qua biến tham chiếu (extractor(path))
+cách dùng dict ngắn gọn hơn, tra cứu O(1) (không cần so sánh tuần tự từng điều kiện), và dễ mở rộng 
+— thêm định dạng mới chỉ cần thêm 1 dòng vào dict, không cần sửa logic điều kiện.
+'''
+
 EXTRACTOR_MAP = {
     ".pdf":  extract_pdf,
     ".docx": extract_docx,
@@ -302,7 +385,7 @@ def load_document(path: str, ext: str) -> List[PageText]:
     Điểm vào chung: chọn extractor theo phần mở rộng file.
     Raise ValueError nếu định dạng không được hỗ trợ.
     """
-    ext = ext.lower()
+    ext = ext.lower() # chuẩn hóa chữ hoa/thường trước khi tra dict
     extractor = EXTRACTOR_MAP.get(ext)
     if not extractor:
         supported = ", ".join(sorted(EXTRACTOR_MAP.keys()))

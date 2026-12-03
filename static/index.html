@@ -3,51 +3,68 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<meta name="color-scheme" content="dark"/>
 <title>Study Assistant — Trợ lý ôn tập tài liệu</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* ── Design tokens ─────────────────────────────────────────── */
+/* ── Design tokens ─────────────────────────────────────────────
+   Direction: "a study desk at night" — deep ink surfaces, a warm
+   brass reading-lamp glow in the corner, a bookish serif for
+   headings, and a faint paper grain instead of a flat void.
+   ────────────────────────────────────────────────────────────── */
 :root{
-  --bg:       #0e1117;
-  --s0:       #161b25;   /* surface base */
-  --s1:       #1d2333;   /* surface raised */
-  --s2:       #252d40;   /* surface hover */
-  --border:   #2a3248;
-  --border-h: #3d4f70;
-  --text:     #e8e3d8;
-  --muted:    #7a8299;
-  --faint:    #3a4259;
-  --gold:     #c9a84c;   /* primary accent — học thuật */
-  --gold-dim: rgba(201,168,76,.12);
-  --gold-glow:rgba(201,168,76,.22);
-  --blue:     #4a9eff;   /* source / link */
-  --blue-dim: rgba(74,158,255,.10);
-  --green:    #4cbb82;
-  --red:      #e05b5b;
-  --f-display:"Syne",sans-serif;
-  --f-body:   "Inter",sans-serif;
-  --f-mono:   "JetBrains Mono",monospace;
-  --r:        10px;
-  --r-lg:     16px;
-  --shadow:   0 4px 24px rgba(0,0,0,.45);
+  --bg:        #0b0d13;
+  --s0:        #12141f;   /* shell surface */
+  --s1:        #1a1e2c;   /* raised card */
+  --s2:        #232840;   /* hover surface */
+  --border:    #2a3148;
+  --border-h:  #3d4868;
+  --text:      #ece7da;
+  --muted:     #8891a8;
+  --faint:     #404a68;
+  --gold:      #cc9f3f;   /* brass — primary accent */
+  --gold-2:    #e8c67a;
+  --gold-dim:  rgba(204,159,63,.12);
+  --gold-glow: rgba(204,159,63,.30);
+  --blue:      #5aa2f0;   /* citation ink */
+  --blue-dim:  rgba(90,162,240,.10);
+  --sage:      #6fbf8b;
+  --rose:      #e2685f;
+  --f-display: 'Fraunces', serif;
+  --f-body:    'Inter', sans-serif;
+  --f-mono:    'JetBrains Mono', monospace;
+  --r:         10px;
+  --r-lg:      18px;
+  --shadow:    0 4px 28px rgba(0,0,0,.5);
 }
 
-/* ── Reset ─────────────────────────────────────────────────── */
 *{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
 body{
-  background:var(--bg);
+  background:
+    radial-gradient(ellipse 900px 520px at 12% -12%, rgba(204,159,63,.10), transparent 58%),
+    radial-gradient(ellipse 700px 480px at 105% 105%, rgba(90,162,240,.06), transparent 60%),
+    var(--bg);
   color:var(--text);
   font-family:var(--f-body);
   min-height:100vh;
   font-size:14px;
   line-height:1.5;
   -webkit-font-smoothing:antialiased;
+  overflow:hidden;
 }
 
-/* ── Progress bar (top) ────────────────────────────────────── */
+::selection{background:var(--gold-glow);color:#1a1200;}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px;}
+
+/* Paper-grain overlay — subtle, ties the "desk" motif together */
+.grain-overlay{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:999;opacity:.5;mix-blend-mode:overlay;}
+
+/* ── Progress bar ──────────────────────────────────────────── */
 #progress-bar{
-  position:fixed;top:0;left:0;right:0;height:2px;z-index:999;
+  position:fixed;top:0;left:0;right:0;height:2px;z-index:998;
   background:linear-gradient(90deg,var(--gold),var(--blue));
   transform:scaleX(0);transform-origin:left;
   transition:transform .3s ease,opacity .4s ease;
@@ -59,13 +76,11 @@ body{
 /* ── Layout ────────────────────────────────────────────────── */
 .layout{
   display:grid;
-  grid-template-columns:280px 1fr;
+  grid-template-columns:284px 1fr;
   height:100vh;
   overflow:hidden;
 }
-@media(max-width:800px){
-  .layout{grid-template-columns:1fr;height:auto;overflow:auto;}
-}
+.mobile-bar{display:none;}
 
 /* ── Sidebar ───────────────────────────────────────────────── */
 .sidebar{
@@ -73,46 +88,63 @@ body{
   border-right:1px solid var(--border);
   display:flex;
   flex-direction:column;
-  gap:0;
   overflow:hidden;
-  /* Signature: ánh đèn bàn học từ góc trên trái */
-  background-image:radial-gradient(ellipse 200px 160px at 20% -10%,rgba(201,168,76,.13),transparent);
+  background-image:radial-gradient(ellipse 220px 170px at 18% -8%,rgba(204,159,63,.16),transparent);
 }
 
 .sidebar-inner{
   display:flex;
   flex-direction:column;
-  gap:20px;
-  padding:28px 20px;
+  gap:22px;
+  padding:26px 20px 20px;
   flex:1;
   overflow-y:auto;
   min-height:0;
 }
 .sidebar-inner::-webkit-scrollbar{width:4px;}
 .sidebar-inner::-webkit-scrollbar-thumb{background:var(--faint);border-radius:2px;}
+.sidebar-inner > *{animation:rise .5s ease both;}
+.sidebar-inner > *:nth-child(1){animation-delay:.02s;}
+.sidebar-inner > *:nth-child(2){animation-delay:.08s;}
+.sidebar-inner > *:nth-child(3){animation-delay:.14s;}
+.sidebar-inner > *:nth-child(4){animation-delay:.2s;}
+@keyframes rise{from{opacity:0;transform:translateY(9px);}to{opacity:1;transform:translateY(0);}}
 
 /* Brand */
-.brand{display:flex;flex-direction:column;gap:6px;}
+.brand{display:flex;align-items:flex-start;gap:11px;}
+.brand-logo{
+  width:36px;height:36px;flex-shrink:0;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--gold-dim);
+  border:1px solid var(--gold-glow);
+  color:var(--gold-2);
+  box-shadow:0 0 18px var(--gold-glow) inset,0 0 14px rgba(204,159,63,.18);
+}
+.brand-logo .icon{width:18px;height:18px;}
+.brand-text{display:flex;flex-direction:column;gap:5px;min-width:0;}
 .brand-eyebrow{
   font-family:var(--f-mono);
-  font-size:10px;
-  letter-spacing:.18em;
+  font-size:9.5px;
+  letter-spacing:.16em;
   color:var(--gold);
   text-transform:uppercase;
   opacity:.85;
 }
 .brand-name{
   font-family:var(--f-display);
-  font-size:22px;
-  font-weight:800;
-  letter-spacing:-.02em;
+  font-size:21px;
+  font-weight:700;
+  letter-spacing:-.01em;
   line-height:1.1;
-  background:linear-gradient(135deg,var(--text) 40%,var(--gold));
-  -webkit-background-clip:text;
-  -webkit-text-fill-color:transparent;
-  background-clip:text;
+  color:var(--text);
 }
-.brand-desc{font-size:12px;color:var(--muted);line-height:1.4;}
+.brand-name em{
+  font-style:italic;
+  font-weight:600;
+  background:linear-gradient(135deg,var(--gold-2),var(--gold));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.brand-desc{font-size:12px;color:var(--muted);line-height:1.45;}
 
 /* Upload */
 .upload-zone{
@@ -121,7 +153,7 @@ body{
   padding:20px 16px;
   text-align:center;
   cursor:pointer;
-  transition:border-color .2s,background .2s,transform .15s;
+  transition:border-color .2s,transform .15s;
   display:block;
   position:relative;
   overflow:hidden;
@@ -137,11 +169,16 @@ body{
 .upload-zone:hover,.upload-zone.dragover{border-color:var(--gold);}
 .upload-zone:active{transform:scale(.98);}
 .upload-zone input{display:none;}
-.upload-icon{font-size:22px;margin-bottom:8px;display:block;}
-.upload-label{font-size:13px;font-weight:600;color:var(--text);}
-.upload-hint{font-size:11px;color:var(--muted);margin-top:4px;font-family:var(--f-mono);}
+.upload-icon-wrap{
+  width:34px;height:34px;margin:0 auto 10px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:50%;background:var(--s1);border:1px solid var(--border);
+  color:var(--gold);position:relative;z-index:1;
+}
+.upload-icon-wrap .icon{width:16px;height:16px;}
+.upload-label{font-size:13px;font-weight:600;color:var(--text);position:relative;z-index:1;}
+.upload-hint{font-size:10.5px;color:var(--muted);margin-top:4px;font-family:var(--f-mono);position:relative;z-index:1;}
 
-/* Upload status */
 .upload-status{
   font-family:var(--f-mono);
   font-size:11px;
@@ -149,21 +186,24 @@ body{
   min-height:16px;
   transition:color .2s;
 }
-.upload-status.ok{color:var(--green);}
-.upload-status.err{color:var(--red);}
+.upload-status.ok{color:var(--sage);}
+.upload-status.err{color:var(--rose);}
 
 /* Doc list */
 .doc-section-label{
   font-family:var(--f-mono);
-  font-size:10px;
+  font-size:9.5px;
   letter-spacing:.14em;
   text-transform:uppercase;
   color:var(--faint);
-  padding-bottom:6px;
+  padding-bottom:7px;
   border-bottom:1px solid var(--border);
 }
 .doc-list{display:flex;flex-direction:column;gap:6px;}
+.doc-empty-hint{font-size:11px;color:var(--faint);font-family:var(--f-mono);line-height:1.5;}
 .doc-card{
+  position:relative;
+  overflow:hidden;
   background:var(--s1);
   border:1px solid var(--border);
   border-radius:var(--r);
@@ -172,7 +212,7 @@ body{
   transition:border-color .15s,background .15s,box-shadow .15s;
   display:flex;
   flex-direction:column;
-  gap:3px;
+  gap:5px;
 }
 .doc-card:hover{border-color:var(--border-h);background:var(--s2);}
 .doc-card.active{
@@ -180,8 +220,21 @@ body{
   background:var(--gold-dim);
   box-shadow:0 0 0 1px var(--gold-glow);
 }
-.doc-card-row{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.doc-card.active::after{
+  content:"";
+  position:absolute;top:-1px;right:11px;
+  width:13px;height:19px;
+  background:var(--gold);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);
+  box-shadow:0 2px 6px rgba(0,0,0,.35);
+}
+.doc-card-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
 .doc-name{font-size:12px;font-weight:600;word-break:break-word;line-height:1.35;}
+.doc-card-meta-row{display:flex;align-items:center;gap:7px;}
+.doc-filetag{
+  font-family:var(--f-mono);font-size:9px;font-weight:600;letter-spacing:.03em;
+  padding:2px 5px;border-radius:4px;border:1px solid;flex-shrink:0;
+}
 .doc-meta{font-family:var(--f-mono);font-size:10px;color:var(--muted);}
 
 /* ── Buttons ───────────────────────────────────────────────── */
@@ -195,19 +248,17 @@ body{
   cursor:pointer;
   transition:filter .15s,opacity .15s,transform .1s,box-shadow .15s;
   white-space:nowrap;
+  display:inline-flex;align-items:center;gap:7px;
 }
 .btn:active{transform:scale(.96);}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none!important;}
+.btn .icon{width:14px;height:14px;}
 
 .btn-primary{
-  background:var(--gold);
-  color:#1a1200;
-  box-shadow:0 0 0 0 var(--gold-glow);
+  background:linear-gradient(180deg,var(--gold-2),var(--gold));
+  color:#1e1400;
 }
-.btn-primary:hover:not(:disabled){
-  filter:brightness(1.1);
-  box-shadow:0 0 16px var(--gold-glow);
-}
+.btn-primary:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 0 18px var(--gold-glow);}
 .btn-ghost{
   background:transparent;
   color:var(--muted);
@@ -216,19 +267,35 @@ body{
 .btn-ghost:hover{color:var(--text);border-color:var(--border-h);}
 .btn-xs{padding:4px 9px;font-size:11px;border-radius:6px;}
 .btn-send{
-  background:var(--gold);
-  color:#1a1200;
+  background:linear-gradient(180deg,var(--gold-2),var(--gold));
+  color:#1e1400;
   border-radius:50%;
-  width:38px;height:38px;
+  width:40px;height:40px;
   padding:0;
   display:flex;align-items:center;justify-content:center;
   flex-shrink:0;
-  font-size:16px;
-  box-shadow:0 2px 12px var(--gold-glow);
+  box-shadow:0 2px 14px var(--gold-glow);
   transition:filter .15s,transform .15s,box-shadow .15s;
+  border:none;cursor:pointer;
 }
-.btn-send:hover:not(:disabled){filter:brightness(1.12);transform:scale(1.06);box-shadow:0 4px 20px var(--gold-glow);}
+.btn-send .icon{width:17px;height:17px;}
+.btn-send:hover:not(:disabled){filter:brightness(1.1);transform:scale(1.06);box-shadow:0 4px 22px var(--gold-glow);}
 .btn-send:disabled{opacity:.4;}
+
+.icon-btn{
+  width:36px;height:36px;border-radius:9px;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--s1);border:1px solid var(--border);
+  color:var(--text);cursor:pointer;flex-shrink:0;
+  transition:border-color .15s,background .15s;
+}
+.icon-btn:hover{border-color:var(--border-h);background:var(--s2);}
+.icon-btn .icon{width:17px;height:17px;}
+
+/* Generic icon sizing */
+.icon{display:inline-block;flex-shrink:0;line-height:0;}
+.icon svg{width:100%;height:100%;display:block;}
+.icon-xs{width:12px;height:12px;}
 
 /* ── Main area ─────────────────────────────────────────────── */
 .main{
@@ -236,10 +303,10 @@ body{
   flex-direction:column;
   height:100vh;
   overflow:hidden;
-  padding:32px 40px 24px;
-  gap:18px;
+  padding:30px 40px 22px;
+  gap:16px;
+  min-height:0;
 }
-@media(max-width:640px){.main{padding:18px 16px;}}
 
 /* Empty state */
 .empty-state{
@@ -248,23 +315,33 @@ body{
   align-items:flex-start;
   justify-content:center;
   flex:1;
-  gap:16px;
-  max-width:480px;
+  gap:20px;
+  max-width:470px;
+  animation:rise .5s ease both;
 }
-.empty-icon{font-size:36px;}
+.empty-icon-wrap{
+  width:56px;height:56px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--gold-dim);
+  border:1px solid var(--gold-glow);
+  color:var(--gold-2);
+  box-shadow:0 0 30px var(--gold-glow);
+}
+.empty-icon-wrap .icon{width:26px;height:26px;}
 .empty-title{
   font-family:var(--f-display);
-  font-size:28px;
+  font-size:29px;
   font-weight:700;
   letter-spacing:-.02em;
-  line-height:1.15;
+  line-height:1.18;
   color:var(--text);
 }
-.empty-title span{color:var(--gold);}
-.empty-steps{display:flex;flex-direction:column;gap:10px;}
+.empty-title .accent{position:relative;display:inline-block;font-style:italic;font-weight:600;color:var(--gold-2);}
+.empty-title .accent svg{position:absolute;left:0;bottom:-7px;width:100%;height:8px;overflow:visible;}
+.empty-steps{display:flex;flex-direction:column;gap:11px;}
 .empty-step{
   display:flex;align-items:flex-start;gap:12px;
-  font-size:13px;color:var(--muted);
+  font-size:13px;color:var(--muted);line-height:1.5;
 }
 .empty-step-num{
   font-family:var(--f-mono);
@@ -286,59 +363,63 @@ body{
   justify-content:space-between;
   gap:16px;
   flex-shrink:0;
-  padding-bottom:2px;
+  animation:rise .4s ease both;
 }
-.doc-header-left{display:flex;flex-direction:column;gap:3px;}
+.doc-header-left{display:flex;align-items:center;gap:12px;min-width:0;}
+.doc-header-tag{flex-shrink:0;}
+.doc-header-text{display:flex;flex-direction:column;gap:4px;min-width:0;}
 .doc-title{
   font-family:var(--f-display);
-  font-size:22px;
+  font-size:21px;
   font-weight:700;
-  letter-spacing:-.02em;
-  line-height:1.15;
+  letter-spacing:-.01em;
+  line-height:1.2;
+  word-break:break-word;
 }
 .doc-subtitle{
   font-family:var(--f-mono);
   font-size:10.5px;
   color:var(--muted);
-  display:flex;gap:10px;flex-wrap:wrap;
+  display:flex;gap:8px;flex-wrap:wrap;
 }
 .doc-subtitle span{
   background:var(--s1);
   border:1px solid var(--border);
   border-radius:4px;
-  padding:1px 6px;
+  padding:1.5px 6px;
 }
 
 /* Tabs */
 .tabs{
   display:flex;
-  gap:0;
+  gap:2px;
   border-bottom:1px solid var(--border);
   flex-shrink:0;
+  overflow-x:auto;
+  scrollbar-width:none;
 }
+.tabs::-webkit-scrollbar{display:none;}
 .tab{
-  font-family:var(--f-mono);
-  font-size:11px;
-  letter-spacing:.08em;
-  text-transform:uppercase;
+  font-family:var(--f-body);
+  font-size:12.5px;
+  font-weight:600;
   color:var(--muted);
   background:none;
   border:none;
-  padding:10px 18px;
+  padding:10px 16px;
   cursor:pointer;
   border-bottom:2px solid transparent;
   transition:color .15s,border-color .15s;
-  position:relative;
+  display:flex;align-items:center;gap:7px;
+  white-space:nowrap;
 }
+.tab .icon{width:15px;height:15px;}
 .tab:hover{color:var(--text);}
-.tab.active{
-  color:var(--gold);
-  border-bottom-color:var(--gold);
-}
+.tab.active{color:var(--gold-2);border-bottom-color:var(--gold);}
 
 /* Panels */
-.panel{display:none;flex:1;min-height:0;}
-.panel.active{display:flex;flex-direction:column;gap:14px;}
+.panel{display:none;flex:1;min-height:0;flex-direction:column;gap:14px;}
+.panel.active{display:flex;}
 
 /* Toolbar */
 .toolbar{
@@ -348,10 +429,10 @@ body{
 .toolbar label{
   font-size:12px;
   color:var(--muted);
-  display:flex;align-items:center;gap:6px;
+  display:flex;align-items:center;gap:7px;
 }
 .toolbar input[type=number]{
-  width:60px;
+  width:58px;
   background:var(--s1);
   border:1px solid var(--border);
   border-radius:6px;
@@ -369,7 +450,7 @@ body{
   overflow-y:auto;
   display:flex;
   flex-direction:column;
-  gap:8px;
+  gap:10px;
   padding-right:2px;
 }
 .result-scroll::-webkit-scrollbar{width:6px;}
@@ -381,46 +462,26 @@ body{
 .answer-block{
   background:var(--s1);
   border:1px solid var(--border);
+  border-left:2.5px solid var(--gold);
   border-radius:var(--r);
   padding:20px 22px;
-  line-height:1.7;
+  line-height:1.75;
   white-space:pre-wrap;
   font-size:13.5px;
+  animation:rise .35s ease both;
 }
 
-/* Cards (flashcard / quiz) */
+/* Quiz card */
 .card{
   background:var(--s1);
   border:1px solid var(--border);
   border-radius:var(--r);
   padding:16px 18px;
   transition:border-color .15s,box-shadow .15s;
+  animation:rise .35s ease both;
 }
 .card:hover{border-color:var(--border-h);}
-.card-q{font-weight:600;font-size:13.5px;margin-bottom:0;line-height:1.4;}
-.card-a{
-  color:var(--muted);
-  line-height:1.55;
-  font-size:13px;
-  margin-top:10px;
-  padding-top:10px;
-  border-top:1px solid var(--border);
-}
-.card-a.hidden{display:none;}
-.toggle-btn{
-  font-family:var(--f-mono);
-  font-size:10.5px;
-  color:var(--gold);
-  cursor:pointer;
-  margin-top:10px;
-  display:inline-flex;
-  align-items:center;
-  gap:4px;
-  opacity:.8;
-  transition:opacity .15s;
-  user-select:none;
-}
-.toggle-btn:hover{opacity:1;}
+.card-q{font-weight:600;font-size:13.5px;margin-bottom:2px;line-height:1.45;font-family:var(--f-body);}
 
 /* Quiz choices */
 .quiz-choice{
@@ -428,34 +489,71 @@ body{
   padding:9px 12px;
   border:1px solid var(--border);
   border-radius:8px;
-  margin-top:6px;
+  margin-top:7px;
   cursor:pointer;
   font-size:13px;
   transition:border-color .15s,background .15s;
 }
 .quiz-choice:hover{border-color:var(--border-h);background:var(--s2);}
-.quiz-choice.correct{border-color:var(--green)!important;background:rgba(76,187,130,.08)!important;}
-.quiz-choice.wrong{border-color:var(--red)!important;background:rgba(224,91,91,.08)!important;}
+.quiz-choice.correct{border-color:var(--sage)!important;background:rgba(111,191,139,.08)!important;}
+.quiz-choice.wrong{border-color:var(--rose)!important;background:rgba(226,104,95,.08)!important;}
+.quiz-choice::after{margin-left:auto;font-weight:700;font-size:13px;}
+.quiz-choice.correct::after{content:"✓";color:var(--sage);}
+.quiz-choice.wrong::after{content:"✕";color:var(--rose);}
 .choice-label{
   font-family:var(--f-mono);
   font-size:10px;
   color:var(--gold);
   background:var(--gold-dim);
   border:1px solid var(--gold-glow);
-  border-radius:4px;
-  width:20px;height:20px;
+  border-radius:50%;
+  width:21px;height:21px;
   display:flex;align-items:center;justify-content:center;
   flex-shrink:0;
   font-weight:600;
 }
-.quiz-choice.correct .choice-label{background:rgba(76,187,130,.2);border-color:var(--green);color:var(--green);}
-.quiz-choice.wrong .choice-label{background:rgba(224,91,91,.15);border-color:var(--red);color:var(--red);}
+.quiz-choice.correct .choice-label{background:rgba(111,191,139,.2);border-color:var(--sage);color:var(--sage);}
+.quiz-choice.wrong .choice-label{background:rgba(226,104,95,.15);border-color:var(--rose);color:var(--rose);}
 .explanation{
   font-size:12px;color:var(--muted);
-  margin-top:10px;padding-top:8px;
+  margin-top:11px;padding-top:9px;
   border-top:1px dashed var(--border);
-  display:none;line-height:1.5;
+  display:none;line-height:1.55;
 }
+
+/* ── Flip flashcards ───────────────────────────────────────── */
+/* Grid: fills up to 4 columns when there's room, narrows automatically as
+   the container shrinks — no fixed breakpoints needed. The minmax lower
+   bound is "1/4 of the row minus gaps", floored at 210px, so a 5th column
+   can never sneak in; below that width, auto-fill drops to 3, 2, then 1. */
+.flashcard-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(max(230px,(100% - 3*14px)/4),1fr));
+  gap:14px;
+  align-items:start;
+}
+.flip-card{perspective:1200px;cursor:pointer;animation:rise .35s ease both;}
+.flip-inner{
+  display:grid;
+  transform-style:preserve-3d;
+  transition:transform .55s cubic-bezier(.4,.2,.15,1);
+}
+.flip-card.flipped .flip-inner{transform:rotateY(180deg);}
+.flip-face{
+  grid-area:1/1;
+  backface-visibility:hidden;
+  border-radius:var(--r);
+  border:1px solid var(--border);
+  padding:22px 22px;
+  background:var(--s1);
+  display:flex;flex-direction:column;gap:12px;
+  min-height:190px;
+}
+.flip-card:hover .flip-front{border-color:var(--border-h);}
+.flip-back{transform:rotateY(180deg);background:var(--gold-dim);border-color:var(--gold-glow);}
+.face-eyebrow{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);}
+.face-text{font-size:15.5px;line-height:1.65;font-weight:500;}
+.face-hint{margin-top:auto;font-family:var(--f-mono);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;}
 
 /* Loading / error */
 .loading-row{
@@ -474,14 +572,16 @@ body{
 }
 @keyframes spin{to{transform:rotate(360deg);}}
 .error-box{
-  background:rgba(224,91,91,.08);
-  border:1px solid rgba(224,91,91,.35);
-  color:#f09090;
+  background:rgba(226,104,95,.08);
+  border:1px solid rgba(226,104,95,.35);
+  color:#f09990;
   border-radius:var(--r);
   padding:12px 14px;
   font-size:13px;
   line-height:1.5;
+  display:flex;gap:9px;align-items:flex-start;
 }
+.error-box .icon{width:15px;height:15px;margin-top:1px;flex-shrink:0;}
 
 /* Sources */
 .sources{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;}
@@ -490,17 +590,13 @@ body{
   font-size:10px;
   color:var(--blue);
   background:var(--blue-dim);
-  border:1px solid rgba(74,158,255,.25);
+  border:1px solid rgba(90,162,240,.25);
   border-radius:5px;
   padding:3px 8px;
   cursor:default;
   transition:background .15s,border-color .15s;
-  position:relative;
 }
-.source-chip:hover{
-  background:rgba(74,158,255,.18);
-  border-color:rgba(74,158,255,.5);
-}
+.source-chip:hover{background:rgba(90,162,240,.18);border-color:rgba(90,162,240,.5);}
 
 /* ── CHAT ──────────────────────────────────────────────────── */
 .chat-shell{
@@ -512,8 +608,8 @@ body{
   border-radius:var(--r-lg);
   background:var(--s0);
   background-image:
-    radial-gradient(ellipse 55% 35% at 80% 100%,rgba(74,158,255,.04),transparent),
-    radial-gradient(ellipse 40% 30% at 10% 0%,rgba(201,168,76,.05),transparent);
+    radial-gradient(ellipse 55% 35% at 82% 100%,rgba(90,162,240,.045),transparent),
+    radial-gradient(ellipse 40% 30% at 8% 0%,rgba(204,159,63,.06),transparent);
   overflow:hidden;
   box-shadow:var(--shadow);
 }
@@ -536,13 +632,18 @@ body{
 .chat-empty{
   margin:auto;
   text-align:center;
-  max-width:300px;
-  display:flex;flex-direction:column;gap:10px;
+  max-width:290px;
+  display:flex;flex-direction:column;align-items:center;gap:11px;
 }
-.chat-empty-icon{font-size:32px;}
+.chat-empty-icon{
+  width:44px;height:44px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--gold-dim);border:1px solid var(--gold-glow);color:var(--gold-2);
+}
+.chat-empty-icon .icon{width:20px;height:20px;}
 .chat-empty-title{
   font-family:var(--f-display);
-  font-size:17px;font-weight:600;
+  font-size:17px;font-weight:700;
   color:var(--text);
 }
 .chat-empty-sub{font-size:12.5px;color:var(--muted);line-height:1.55;}
@@ -562,16 +663,11 @@ body{
 .avatar{
   width:28px;height:28px;border-radius:50%;
   display:flex;align-items:center;justify-content:center;
-  font-family:var(--f-mono);font-size:9.5px;font-weight:700;
   flex-shrink:0;margin-top:2px;
 }
+.avatar .icon{width:14px;height:14px;}
 .avatar.user{background:var(--gold);color:#1a1200;}
-.avatar.assistant{
-  background:var(--s2);
-  color:var(--blue);
-  border:1px solid var(--border);
-  font-size:9px;
-}
+.avatar.assistant{background:var(--s2);color:var(--blue);border:1px solid var(--border);}
 
 .msg-content{display:flex;flex-direction:column;gap:5px;min-width:0;}
 .msg-row.user .msg-content{align-items:flex-end;}
@@ -597,9 +693,9 @@ body{
   color:var(--text);
 }
 .bubble.error{
-  background:rgba(224,91,91,.08)!important;
-  border-color:rgba(224,91,91,.3)!important;
-  color:#f09090!important;
+  background:rgba(226,104,95,.08)!important;
+  border-color:rgba(226,104,95,.3)!important;
+  color:#f09990!important;
 }
 
 /* Typing indicator */
@@ -653,27 +749,89 @@ body{
   flex-shrink:0;
   font-family:var(--f-mono);
 }
+
+/* ── Mobile ────────────────────────────────────────────────── */
+.sidebar-backdrop{display:none;}
+@media(max-width:800px){
+  body{overflow:hidden;}
+  .layout{grid-template-columns:1fr;grid-template-rows:auto 1fr;height:100vh;}
+  .mobile-bar{
+    display:flex;align-items:center;gap:12px;
+    padding:12px 16px;
+    border-bottom:1px solid var(--border);
+    background:var(--s0);
+  }
+  .mobile-bar-title{
+    font-family:var(--f-display);font-weight:700;font-size:15px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .sidebar{
+    position:fixed;top:0;left:0;bottom:0;
+    width:284px;max-width:85vw;
+    transform:translateX(-100%);
+    transition:transform .3s ease;
+    z-index:110;
+    box-shadow:0 0 44px rgba(0,0,0,.55);
+  }
+  .sidebar.open{transform:translateX(0);}
+  .sidebar-backdrop{
+    display:block;position:fixed;inset:0;background:rgba(6,7,11,.6);
+    z-index:100;opacity:0;pointer-events:none;transition:opacity .25s ease;
+  }
+  .sidebar-backdrop.open{opacity:1;pointer-events:auto;}
+  .main{padding:18px 16px 14px;min-height:0;}
+  .doc-title{font-size:18px;}
+  .empty-title{font-size:24px;}
+}
+@media(max-width:420px){
+  .msg-row{max-width:94%;}
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce){
+  .flip-inner,.sidebar,#progress-bar,.sidebar-backdrop{transition:none!important;}
+  .msg-row,.sidebar-inner > *,.empty-state,.doc-header,.answer-block,.card,.flip-card{animation:none!important;}
+  .spinner,.typing-dots span{animation:none!important;}
+}
 </style>
 </head>
 <body>
 
+<svg class="grain-overlay" aria-hidden="true">
+  <filter id="grainFilter">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 0.93  0 0 0 0 0.82  0 0 0 0.05 0"/>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#grainFilter)"/>
+</svg>
+
 <div id="progress-bar"></div>
 
+<div class="mobile-bar" id="mobileBar">
+  <button class="icon-btn" id="menuToggle" aria-label="Mở danh sách tài liệu"></button>
+  <div class="mobile-bar-title" id="mobileBarTitle">Study Assistant</div>
+</div>
+
 <div class="layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
   <!-- ── Sidebar ── -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
       <div class="brand">
-        <span class="brand-eyebrow">RAG · Embed · Retrieve · Generate</span>
-        <div class="brand-name">Study Assistant</div>
-        <div class="brand-desc">Upload tài liệu — hỏi đáp, tóm tắt, ôn thi ngay lập tức.</div>
+        <div class="brand-logo"></div>
+        <div class="brand-text">
+          <span class="brand-eyebrow">RAG · Embed · Retrieve · Generate</span>
+          <div class="brand-name">Study <em>Assistant</em></div>
+          <div class="brand-desc">Upload tài liệu — hỏi đáp, tóm tắt, ôn thi ngay lập tức.</div>
+        </div>
       </div>
 
       <label class="upload-zone" id="uploadBox">
         <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,.xlsx,.xls,.csv,.pptx,.html,.htm,.epub"/>
-        <span class="upload-icon">📄</span>
+        <span class="upload-icon-wrap"></span>
         <div class="upload-label">Chọn hoặc kéo thả tài liệu</div>
-        <div class="upload-hint">PDF · DOCX · TXT · MD · XLSX · XLS · CSV · PPTX · HTML · EPUB</div>
+        <div class="upload-hint">PDF · DOCX · TXT · MD · XLSX · CSV · PPTX · HTML · EPUB</div>
       </label>
       <div class="upload-status" id="uploadStatus"></div>
 
@@ -685,33 +843,52 @@ body{
   </aside>
 
   <!-- ── Main ── -->
-  <main class="main" id="main">
-    <div class="empty-state">
-      <div class="empty-icon">🎓</div>
-      <div class="empty-title">Học nhanh hơn<br>với <span>AI</span></div>
-      <div class="empty-steps">
-        <div class="empty-step">
-          <div class="empty-step-num">1</div>
-          <div>Upload giáo trình, ebook hoặc ghi chú cá nhân (PDF, DOCX, TXT, XLSX, PPTX, CSV, EPUB…)</div>
-        </div>
-        <div class="empty-step">
-          <div class="empty-step-num">2</div>
-          <div>Hỏi đáp trực tiếp — AI trả lời có trích nguồn từ tài liệu của bạn</div>
-        </div>
-        <div class="empty-step">
-          <div class="empty-step-num">3</div>
-          <div>Tóm tắt, tạo flashcard và quiz để ôn thi hiệu quả hơn</div>
-        </div>
-      </div>
-    </div>
-  </main>
+  <main class="main" id="main"></main>
 </div>
 
 <script>
+/* ── Icon set (inline SVG, single stroke style) ───────────────── */
+const ICON_BOOK   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22.5v-17Z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5a2.5 2.5 0 0 1 2.5 2.5v-17Z"/></svg>`;
+const ICON_UPLOAD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
+const ICON_TRASH  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 11v6M14 11v6"/></svg>`;
+const ICON_CHAT   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.72-.33-3.89-.92L4 20l1.02-4.2A8.5 8.5 0 1 1 21 11.5Z"/></svg>`;
+const ICON_LIST   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>`;
+const ICON_CARDS  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="14" rx="2"/><path d="M7 3h13a2 2 0 0 1 2 2v13"/></svg>`;
+const ICON_TARGET = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6" fill="currentColor" stroke="none"/></svg>`;
+const ICON_MENU   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
+const ICON_SEND   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4 13 20l-2-7-7-1Z"/></svg>`;
+const ICON_QUILL  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-4.2 0-9.2 2-12.3 7.1-1.9 3.1-2.7 6-2.7 8.9 3 0 5.9-1 9-2.9C19.1 14 21 9 21 4.8c0-.4-.4-.8-1-.8Z"/><path d="M9 15 4 20"/></svg>`;
+const ICON_USER   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.4-4 5-6 8-6s6.6 2 8 6"/></svg>`;
+const ICON_FLIP   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2.1l4 4-4 4"/><path d="M3 12.9V10a4 4 0 0 1 4-4h14"/><path d="M7 21.9l-4-4 4-4"/><path d="M21 11.1V14a4 4 0 0 1-4 4H3"/></svg>`;
+const ICON_WARN   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L14.1 3.9a2 2 0 0 0-3.8 0Z"/><path d="M12 16.5h.01"/></svg>`;
+
+/* File-type badge colors — genuinely useful for scanning the doc list */
+const FILE_TAGS = {
+  pdf:{c:"#e2685f",l:"PDF"}, docx:{c:"#5aa2f0",l:"DOC"}, doc:{c:"#5aa2f0",l:"DOC"},
+  xlsx:{c:"#6fbf8b",l:"XLS"}, xls:{c:"#6fbf8b",l:"XLS"}, csv:{c:"#6fbf8b",l:"CSV"},
+  pptx:{c:"#e0a24c",l:"PPT"}, txt:{c:"#8891a8",l:"TXT"}, md:{c:"#8891a8",l:"MD"},
+  epub:{c:"#b48ee0",l:"EPB"}, html:{c:"#e07fae",l:"WEB"}, htm:{c:"#e07fae",l:"WEB"}
+};
+function fileTag(filename){
+  const ext=(filename.split(".").pop()||"").toLowerCase();
+  return FILE_TAGS[ext] || {c:"#8891a8",l:(ext.slice(0,3)||"DOC").toUpperCase()};
+}
+function tagHTML(filename,size){
+  const t=fileTag(filename);
+  const pad=size==="lg"?"3px 8px":"2px 5px";
+  const fs=size==="lg"?"10px":"9px";
+  return `<span class="doc-filetag" style="color:${t.c};border-color:${t.c}66;background:${t.c}1f;padding:${pad};font-size:${fs};">${t.l}</span>`;
+}
+
 const API = "";
 let currentDoc = null;
 const chatHistories = {};
 const typingState   = {};
+
+/* ── One-time icon injections ──────────────────────────────── */
+document.getElementById("menuToggle").innerHTML = `<span class="icon">${ICON_MENU}</span>`;
+document.querySelector(".brand-logo").innerHTML = `<span class="icon">${ICON_BOOK}</span>`;
+document.querySelector(".upload-icon-wrap").innerHTML = ICON_UPLOAD;
 
 /* ── Progress bar ───────────────────────────────────────────── */
 const pbar = document.getElementById("progress-bar");
@@ -733,6 +910,17 @@ function progressDone(){
 }
 
 function getHistory(id){if(!chatHistories[id])chatHistories[id]=[];return chatHistories[id];}
+
+/* ── Mobile drawer ──────────────────────────────────────────── */
+const sidebarEl = document.getElementById("sidebar");
+const backdropEl = document.getElementById("sidebarBackdrop");
+function openSidebar(){sidebarEl.classList.add("open");backdropEl.classList.add("open");}
+function closeSidebar(){sidebarEl.classList.remove("open");backdropEl.classList.remove("open");}
+document.getElementById("menuToggle").addEventListener("click",openSidebar);
+backdropEl.addEventListener("click",closeSidebar);
+function updateMobileBarTitle(){
+  document.getElementById("mobileBarTitle").textContent = currentDoc ? currentDoc.filename : "Study Assistant";
+}
 
 /* ── Upload ─────────────────────────────────────────────────── */
 const fileInput   = document.getElementById("fileInput");
@@ -779,19 +967,28 @@ async function loadDocuments(){
   const list=document.getElementById("docList");
   list.innerHTML="";
   if(!data.documents.length){
-    list.innerHTML=`<div style="font-size:11px;color:var(--faint);font-family:var(--f-mono);">Chưa có tài liệu nào.</div>`;
+    list.innerHTML=`<div class="doc-empty-hint">Chưa có tài liệu nào.</div>`;
     return;
   }
   data.documents.forEach(doc=>{
     const el=document.createElement("div");
     el.className="doc-card"+(currentDoc&&currentDoc.doc_id===doc.doc_id?" active":"");
+    el.setAttribute("tabindex","0");
+    el.setAttribute("role","button");
+    el.setAttribute("aria-label",`Chọn tài liệu ${doc.filename}`);
     el.innerHTML=`
       <div class="doc-card-row">
         <div class="doc-name">${esc(doc.filename)}</div>
-        <button class="btn btn-ghost btn-xs" data-del="${doc.doc_id}">Xoá</button>
+        <button class="btn btn-ghost btn-xs" data-del="${doc.doc_id}" aria-label="Xoá ${esc(doc.filename)}"><span class="icon icon-xs">${ICON_TRASH}</span>Xoá</button>
       </div>
-      <div class="doc-meta">${doc.num_pages} trang · ${doc.num_chunks} chunk</div>`;
-    el.addEventListener("click",e=>{if(!e.target.dataset.del)selectDocument(doc.doc_id);});
+      <div class="doc-card-meta-row">
+        ${tagHTML(doc.filename)}
+        <div class="doc-meta">${doc.num_pages} trang · ${doc.num_chunks} chunk</div>
+      </div>`;
+    el.addEventListener("click",e=>{if(!e.target.closest("[data-del]"))selectDocument(doc.doc_id);});
+    el.addEventListener("keydown",e=>{
+      if((e.key==="Enter"||e.key===" ")&&e.target===el){e.preventDefault();selectDocument(doc.doc_id);}
+    });
     el.querySelector("[data-del]").addEventListener("click",async e=>{
       e.stopPropagation();
       await fetch(`${API}/documents/${doc.doc_id}`,{method:"DELETE"});
@@ -809,15 +1006,19 @@ function selectDocument(docId){
     currentDoc=data.documents.find(d=>d.doc_id===docId);
     loadDocuments();
     renderMain();
+    closeSidebar();
   });
 }
 
 /* ── Main render ────────────────────────────────────────────── */
 function renderEmpty(){
+  updateMobileBarTitle();
   document.getElementById("main").innerHTML=`
     <div class="empty-state">
-      <div class="empty-icon">🎓</div>
-      <div class="empty-title">Học nhanh hơn<br>với <span>AI</span></div>
+      <div class="empty-icon-wrap"><span class="icon">${ICON_BOOK}</span></div>
+      <div class="empty-title">Học nhanh hơn với<br><span class="accent">trí tuệ nhân tạo
+        <svg viewBox="0 0 120 8" preserveAspectRatio="none"><path d="M1 5.5C20 1 40 1 60 4.5S100 8 119 3" fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </span></div>
       <div class="empty-steps">
         <div class="empty-step"><div class="empty-step-num">1</div><div>Upload giáo trình, ebook hoặc ghi chú cá nhân (PDF, DOCX, TXT, XLSX, PPTX, CSV, EPUB…)</div></div>
         <div class="empty-step"><div class="empty-step-num">2</div><div>Hỏi đáp trực tiếp — AI trả lời có trích nguồn từ tài liệu của bạn</div></div>
@@ -827,24 +1028,27 @@ function renderEmpty(){
 }
 
 function renderMain(){
+  updateMobileBarTitle();
   const main=document.getElementById("main");
   main.innerHTML=`
     <div class="doc-header">
       <div class="doc-header-left">
-        <div class="doc-title">${esc(currentDoc.filename)}</div>
-        <div class="doc-subtitle">
-          <span>${currentDoc.num_pages} trang</span>
-          <span>${currentDoc.num_chunks} chunk</span>
-          <span style="color:var(--faint)">${currentDoc.doc_id}</span>
+        <div class="doc-header-tag">${tagHTML(currentDoc.filename,"lg")}</div>
+        <div class="doc-header-text">
+          <div class="doc-title">${esc(currentDoc.filename)}</div>
+          <div class="doc-subtitle">
+            <span>${currentDoc.num_pages} trang</span>
+            <span>${currentDoc.num_chunks} chunk</span>
+          </div>
         </div>
       </div>
     </div>
 
     <div class="tabs">
-      <button class="tab active" data-tab="ask">💬 Hỏi đáp</button>
-      <button class="tab" data-tab="summary">📋 Tóm tắt</button>
-      <button class="tab" data-tab="flashcards">🃏 Flashcard</button>
-      <button class="tab" data-tab="quiz">🎯 Quiz</button>
+      <button class="tab active" data-tab="ask"><span class="icon">${ICON_CHAT}</span>Hỏi đáp</button>
+      <button class="tab" data-tab="summary"><span class="icon">${ICON_LIST}</span>Tóm tắt</button>
+      <button class="tab" data-tab="flashcards"><span class="icon">${ICON_CARDS}</span>Flashcard</button>
+      <button class="tab" data-tab="quiz"><span class="icon">${ICON_TARGET}</span>Quiz</button>
     </div>
 
     <!-- Ask -->
@@ -853,7 +1057,7 @@ function renderMain(){
         <div class="chat-messages" id="chatMessages"></div>
         <div class="chat-input-bar">
           <textarea id="questionInput" rows="1" placeholder='Hỏi về tài liệu này… VD: "Chương 2 nói gì về mạng neural?"'></textarea>
-          <button class="btn-send" id="askBtn" title="Gửi (Enter)">➤</button>
+          <button class="btn-send" id="askBtn" title="Gửi (Enter)" aria-label="Gửi câu hỏi"><span class="icon">${ICON_SEND}</span></button>
         </div>
       </div>
       <div class="chat-footer">
@@ -865,7 +1069,7 @@ function renderMain(){
     <!-- Summary -->
     <div class="panel" id="panel-summary">
       <div class="toolbar">
-        <button class="btn btn-primary" id="summaryBtn">Tóm tắt tài liệu</button>
+        <button class="btn btn-primary" id="summaryBtn"><span class="icon">${ICON_LIST}</span>Tóm tắt tài liệu</button>
       </div>
       <div class="result-scroll" id="summaryResult"></div>
     </div>
@@ -874,7 +1078,7 @@ function renderMain(){
     <div class="panel" id="panel-flashcards">
       <div class="toolbar">
         <label>Số thẻ <input type="number" id="numCards" value="10" min="1" max="50"></label>
-        <button class="btn btn-primary" id="flashcardBtn">Tạo flashcard</button>
+        <button class="btn btn-primary" id="flashcardBtn"><span class="icon">${ICON_CARDS}</span>Tạo flashcard</button>
       </div>
       <div class="result-scroll" id="flashcardResult"></div>
     </div>
@@ -884,7 +1088,7 @@ function renderMain(){
       <div class="toolbar">
         <label>Số câu <input type="number" id="numQuestions" value="5" min="1" max="30"></label>
         <label>Số lựa chọn <input type="number" id="numChoices" value="4" min="2" max="6"></label>
-        <button class="btn btn-primary" id="quizBtn">Tạo quiz</button>
+        <button class="btn btn-primary" id="quizBtn"><span class="icon">${ICON_TARGET}</span>Tạo quiz</button>
       </div>
       <div class="result-scroll" id="quizResult"></div>
     </div>`;
@@ -931,7 +1135,7 @@ async function postJSON(url,body){
 }
 
 function loadingHTML(msg){return`<div class="loading-row"><div class="spinner"></div><span>${msg}</span></div>`;}
-function errHTML(msg){return`<div class="error-box">⚠️ ${esc(msg)}</div>`;}
+function errHTML(msg){return`<div class="error-box"><span class="icon">${ICON_WARN}</span><span>${esc(msg)}</span></div>`;}
 
 /* ── Chat render ────────────────────────────────────────────── */
 function renderChat(){
@@ -943,7 +1147,7 @@ function renderChat(){
   if(!hist.length&&!typing){
     box.innerHTML=`
       <div class="chat-empty">
-        <div class="chat-empty-icon">💬</div>
+        <div class="chat-empty-icon"><span class="icon">${ICON_CHAT}</span></div>
         <div class="chat-empty-title">Bắt đầu hỏi đáp</div>
         <div class="chat-empty-sub">Đặt câu hỏi về tài liệu. Hỏi nối tiếp được — AI nhớ ngữ cảnh hội thoại.</div>
       </div>`;
@@ -954,13 +1158,13 @@ function renderChat(){
   hist.forEach(m=>{
     if(m.role==="user"){
       html+=`<div class="msg-row user">
-        <div class="avatar user">Bạn</div>
+        <div class="avatar user"><span class="icon">${ICON_USER}</span></div>
         <div class="msg-content"><div class="bubble">${esc(m.content)}</div></div>
       </div>`;
     }else{
       const chips=(m.sources&&m.sources.length)?`<div class="sources">${m.sources.map(s=>`<span class="source-chip" title="${esc(s.text_preview)}">Tr.${s.page} #${s.chunk_id} ${(s.score*100).toFixed(0)}%</span>`).join("")}</div>`:"";
       html+=`<div class="msg-row assistant">
-        <div class="avatar assistant">AI</div>
+        <div class="avatar assistant"><span class="icon">${ICON_QUILL}</span></div>
         <div class="msg-content">
           <div class="bubble${m.error?" error":""}">${esc(m.content)}</div>
           ${chips}
@@ -971,7 +1175,7 @@ function renderChat(){
 
   if(typing){
     html+=`<div class="msg-row assistant">
-      <div class="avatar assistant">AI</div>
+      <div class="avatar assistant"><span class="icon">${ICON_QUILL}</span></div>
       <div class="msg-content"><div class="bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div></div>
     </div>`;
   }
@@ -1019,7 +1223,7 @@ async function runSummary(){
   finally{progressDone();}
 }
 
-/* ── Flashcards ─────────────────────────────────────────────── */
+/* ── Flashcards (flip-card interaction) ────────────────────── */
 async function runFlashcards(){
   const num=parseInt(document.getElementById("numCards").value||"10",10);
   const el=document.getElementById("flashcardResult");
@@ -1028,19 +1232,27 @@ async function runFlashcards(){
   try{
     const data=await postJSON("/study/flashcards",{doc_id:currentDoc.doc_id,num_cards:num});
     if(!data.flashcards.length){el.innerHTML=errHTML("Không tạo được flashcard nào.");return;}
-    el.innerHTML=data.flashcards.map((c,i)=>`
-      <div class="card">
-        <div class="card-q">${i+1}. ${esc(c.question)}</div>
-        <div class="card-a hidden">${esc(c.answer)}</div>
-        <span class="toggle-btn">▶ Hiện đáp án</span>
-      </div>`).join("");
-    el.querySelectorAll(".card").forEach(card=>{
-      const tog=card.querySelector(".toggle-btn");
-      const ans=card.querySelector(".card-a");
-      tog.addEventListener("click",()=>{
-        ans.classList.toggle("hidden");
-        tog.textContent=ans.classList.contains("hidden")?"▶ Hiện đáp án":"▼ Ẩn đáp án";
-      });
+    el.innerHTML=`<div class="flashcard-grid">${data.flashcards.map((c,i)=>`
+      <div class="flip-card" tabindex="0" role="button" aria-pressed="false" aria-label="Flashcard ${i+1}, chạm để lật">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <div class="face-eyebrow">Thẻ ${i+1} · Câu hỏi</div>
+            <div class="face-text">${esc(c.question)}</div>
+            <div class="face-hint"><span class="icon icon-xs">${ICON_FLIP}</span>Chạm để xem đáp án</div>
+          </div>
+          <div class="flip-face flip-back">
+            <div class="face-eyebrow">Đáp án</div>
+            <div class="face-text">${esc(c.answer)}</div>
+          </div>
+        </div>
+      </div>`).join("")}</div>`;
+    el.querySelectorAll(".flip-card").forEach(card=>{
+      const flip=()=>{
+        const now=card.classList.toggle("flipped");
+        card.setAttribute("aria-pressed",now?"true":"false");
+      };
+      card.addEventListener("click",flip);
+      card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip();}});
     });
   }catch(err){el.innerHTML=errHTML(err.message);}
   finally{progressDone();}
@@ -1060,14 +1272,14 @@ async function runQuiz(){
       <div class="card">
         <div class="card-q">${i+1}. ${esc(q.question)}</div>
         ${q.choices.map(ch=>`
-          <div class="quiz-choice" data-label="${ch.label}" data-correct="${q.correct_label}">
+          <div class="quiz-choice" tabindex="0" role="button" data-label="${ch.label}" data-correct="${q.correct_label}">
             <span class="choice-label">${ch.label}</span><span>${esc(ch.text)}</span>
           </div>`).join("")}
         ${q.explanation?`<div class="explanation">💡 ${esc(q.explanation)}</div>`:""}
       </div>`).join("");
     el.querySelectorAll(".card").forEach(card=>{
       card.querySelectorAll(".quiz-choice").forEach(ch=>{
-        ch.addEventListener("click",()=>{
+        const pick=()=>{
           if(card.dataset.answered)return;
           card.dataset.answered="1";
           const correct=ch.dataset.correct;
@@ -1077,13 +1289,16 @@ async function runQuiz(){
           });
           const expl=card.querySelector(".explanation");
           if(expl)expl.style.display="block";
-        });
+        };
+        ch.addEventListener("click",pick);
+        ch.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick();}});
       });
     });
   }catch(err){el.innerHTML=errHTML(err.message);}
   finally{progressDone();}
 }
 
+renderEmpty();
 loadDocuments();
 </script>
 </body>
