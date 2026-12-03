@@ -242,7 +242,7 @@ def _shuffle_choices(item: dict) -> dict:
     random.shuffle(texts)
 
     new_item = dict(item)
-    new_item["choices"] = [{"label": l, "text": t} for l, t in zip(labels, texts)]
+    new_item["choices"] = [{"label": label, "text": t} for label, t in zip(labels, texts)]
     new_item["correct_label"] = next(
         c["label"] for c in new_item["choices"] if c["text"] == correct_text
     )

@@ -22,10 +22,8 @@ Với tất cả loại không có trang vật lý rõ ràng, ta dùng "trang �
 Output của file này (List[PageText]) chính là input mà chunk_pages() (đã phân tích ở lượt trước) nhận vào để cắt nhỏ tiếp.
 """
 import csv
-import io
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
 from typing import List
 
 '''
@@ -274,7 +272,6 @@ def extract_pptx(path: str) -> List[PageText]:
     Đọc title + body text của tất cả shape trên mỗi slide.
     """
     from pptx import Presentation
-    from pptx.util import Pt
 
     prs = Presentation(path)
     pages: List[PageText] = []
