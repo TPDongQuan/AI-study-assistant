@@ -1,5 +1,6 @@
 [tool.pytest.ini_options]
-testpaths = ["tests"] 
+testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra --strict-markers -m 'not slow'"
 markers = [
     "slow: tests that need real models or heavy dependencies",
