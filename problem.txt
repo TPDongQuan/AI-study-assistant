@@ -53,3 +53,9 @@ Tài liệu kỹ thuật, nhiều số liệu	~70–80%
 PDF scan hoặc nhiều bảng/hình	~50–65%
 
 Khuyến nghị thực tế: Dùng quiz để ôn tập nhanh và định hướng — không dùng để làm đề thi chính thức mà không có người đọc lại. Câu nào có dấu ! trong phần giải thích thì đọc lại tài liệu gốc trước khi tin.
+
+Github: Mỗi khi fix code
+git add .
+git commit -m "Mô tả thay đổi"
+git push
+git status

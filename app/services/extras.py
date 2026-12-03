@@ -2,26 +2,31 @@
 Bước 5 (mở rộng) — Tóm tắt, Flashcard, Quiz với pipeline có VERIFICATION.
 
 Pipeline flashcard/quiz nâng cấp (2 bước):
-  Bước A — GENERATE: LLM đọc nội dung tài liệu → sinh câu hỏi + đáp án dự thảo
+  Bước A — GENERATE: LLM đọc nội dung tài liệu (theo từng batch, rải đều toàn
+                     bộ tài liệu) → sinh câu hỏi + đáp án dự thảo
   Bước B — VERIFY:   Với mỗi câu, retrieve chunk liên quan nhất từ FAISS
-                     → prompt LLM thứ hai xác nhận đáp án có khớp tài liệu không
-                     → chỉ giữ câu PASS, đánh dấu FAIL để loại hoặc cảnh báo
+                     (chỉ dựa vào câu hỏi, không dùng đáp án để tránh verify
+                     "tự chứng minh chính mình") → prompt LLM thứ hai xác
+                     nhận đáp án có khớp tài liệu không → chỉ giữ câu PASS,
+                     đánh dấu FAIL để loại hoặc cảnh báo
 
-Điều này giảm đáng kể hallucination so với chỉ sinh 1 lần rồi tin ngay.
 """
+import itertools
 import json
+import random
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from app.services import llm_client, vector_store
 from app.services.embedding import embed_query
 
-MAX_CHARS_PER_BATCH    = 6000
-MAX_TOKENS_SECTION_SUMMARY = 1500
-MAX_TOKENS_FINAL_SUMMARY   = 3000
+MAX_CHARS_PER_BATCH        = 6000
+MAX_TOKENS_SECTION_SUMMARY = 2200
+MAX_TOKENS_FINAL_SUMMARY   = 4000
 MAX_TOKENS_FLASHCARD       = 3000
 MAX_TOKENS_QUIZ            = 4000
 MAX_TOKENS_VERIFY          = 300   # verify ngắn, chỉ cần YES/NO + lý do
+VERIFY_TOP_K               = 5     # số chunk retrieve khi verify 1 câu
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -60,7 +65,7 @@ def _extract_json(raw: str):
     raise ValueError(f"Không parse được JSON:\n{raw[:400]}")
 
 
-def _retrieve_context(doc_id: str, query: str, top_k: int = 3) -> str:
+def _retrieve_context(doc_id: str, query: str, top_k: int = VERIFY_TOP_K) -> str:
     """
     Lấy top_k chunk liên quan nhất với `query` từ FAISS của tài liệu.
     Dùng để verify đáp án đã sinh.
@@ -76,14 +81,60 @@ def _retrieve_context(doc_id: str, query: str, top_k: int = 3) -> str:
         return ""
 
 
+# ── GENERATE theo batch (dùng chung cho flashcard lẫn quiz) ────────────────
+
+def _generate_across_batches(
+    chunks: List[dict],
+    generate_total: int,
+    build_messages: Callable[[str, int, int, int], List[dict]],
+    max_tokens: int,
+) -> List[dict]:
+    """
+    Sinh candidate theo từng batch (số lượng phân bổ theo tỉ lệ độ dài batch,
+    không cắt cứng đầu tài liệu), rồi ROUND-ROBIN candidate giữa các batch —
+    để vòng verify dừng sớm (đủ số lượng cần) vẫn lấy đều từ mọi phần tài
+    liệu thay vì luôn ưu tiên batch đầu.
+
+    build_messages(text, share, page_start, page_end) -> messages
+        `share` là số câu nên sinh cho batch đó.
+
+    1 batch lỗi (JSON hỏng, lỗi mạng...) không làm mất candidate của các
+    batch khác — batch đó chỉ đơn giản đóng góp danh sách rỗng.
+    """
+    batches = _batch_chunks(chunks, MAX_CHARS_PER_BATCH)
+    total_chars = sum(len(c["text"]) for c in chunks) or 1
+
+    per_batch: List[List[dict]] = []
+    for batch in batches:
+        batch_chars = sum(len(c["text"]) for c in batch)
+        share = max(1, round(generate_total * batch_chars / total_chars))
+        text = "\n\n".join(c["text"] for c in batch)
+        messages = build_messages(text, share, batch[0]["page"], batch[-1]["page"])
+        try:
+            raw = llm_client.chat_completion(messages, temperature=0.3, max_tokens=max_tokens)
+            items = _extract_json(raw)
+            per_batch.append(items if isinstance(items, list) else [])
+        except Exception:
+            per_batch.append([])
+
+    # Round-robin: lấy lần lượt 1 câu mỗi batch, xoay vòng, thay vì nối tuần tự
+    return [
+        item for group in itertools.zip_longest(*per_batch)
+        for item in group if item is not None
+    ]
+
+
 # ── VERIFY (dùng chung cho cả flashcard lẫn quiz) ───────────────────────────
 
 def _verify_flashcard(doc_id: str, question: str, answer: str) -> Tuple[bool, str]:
     """
     Xác nhận câu trả lời của flashcard có được hỗ trợ bởi tài liệu không.
+    Chỉ dùng CÂU HỎI để retrieve (không dùng answer) — nếu dùng cả answer,
+    một đáp án bịa nhưng dùng đúng từ vựng chuyên ngành có thể "tự kéo" ra
+    chunk giống về mặt từ ngữ và khiến verify PASS nhầm.
     Trả về (is_valid: bool, reason: str).
     """
-    context = _retrieve_context(doc_id, question + " " + answer)
+    context = _retrieve_context(doc_id, question)
     if not context:
         # Không tìm được chunk nào → không thể verify → cho qua (benefit of doubt)
         return True, "Không tìm được chunk để verify, cho qua."
@@ -130,12 +181,12 @@ def _verify_quiz_question(
 ) -> Tuple[bool, str]:
     """
     Xác nhận đáp án đúng của câu quiz có được hỗ trợ bởi tài liệu không.
+    Cũng chỉ dùng CÂU HỎI để retrieve, cùng lý do như _verify_flashcard.
     """
     correct_text = next(
         (c["text"] for c in choices if c.get("label") == correct_label), ""
     )
-    query = question + " " + correct_text
-    context = _retrieve_context(doc_id, query)
+    context = _retrieve_context(doc_id, question)
     if not context:
         return True, "Không tìm được chunk để verify, cho qua."
 
@@ -173,7 +224,71 @@ def _verify_quiz_question(
         return True, f"Verify lỗi kỹ thuật: {e}"
 
 
+def _shuffle_choices(item: dict) -> dict:
+    """
+    Xáo vị trí đáp án (giữ nguyên bộ nhãn A/B/C/D...), tránh LLM thiên lệch
+    đặt đáp án đúng luôn ở cùng 1 vị trí — người học có thể vô tình học
+    "mẹo vị trí" thay vì học nội dung.
+    """
+    choices = item.get("choices", [])
+    correct_text = next(
+        (c["text"] for c in choices if c.get("label") == item.get("correct_label")), None
+    )
+    if correct_text is None:
+        return item  # dữ liệu thiếu correct_label khớp — giữ nguyên, không đoán
+
+    labels = [c["label"] for c in choices]
+    texts = [c["text"] for c in choices]
+    random.shuffle(texts)
+
+    new_item = dict(item)
+    new_item["choices"] = [{"label": l, "text": t} for l, t in zip(labels, texts)]
+    new_item["correct_label"] = next(
+        c["label"] for c in new_item["choices"] if c["text"] == correct_text
+    )
+    return new_item
+
+
 # ── TÓM TẮT (map-reduce, không cần verify) ───────────────────────────────────
+
+def _is_truncated(raw: str, finish_reason: str = "unknown") -> bool:
+    """Ưu tiên finish_reason từ API; chỉ đoán qua dấu câu khi provider không trả field này."""
+    if finish_reason == "length":
+        return True
+    if finish_reason not in ("unknown", None):
+        return False  # 'stop', 'content_filter'... → model tự dừng, không phải hết token
+    tail = raw.strip()[-1:]
+    return tail not in ".!?…\"”)»:"
+
+
+def _chat_with_continuation(
+    messages: List[dict],
+    temperature: float,
+    max_tokens: int,
+    max_rounds: int = 3,
+) -> str:
+    """
+    Gọi LLM; nếu output bị cắt vì hết max_tokens, tự động gọi tiếp để nối
+    phần còn thiếu thay vì trả kết quả dang dở.
+    """
+    full_text = ""
+    convo = list(messages)
+    for _ in range(max_rounds):
+        raw, finish_reason = llm_client.chat_completion_with_finish_reason(
+            convo, temperature=temperature, max_tokens=max_tokens
+        )
+        full_text += raw
+        if not _is_truncated(raw, finish_reason):
+            break
+        convo = convo + [
+            {"role": "assistant", "content": raw},
+            {"role": "user", "content": (
+                "Nội dung bị ngắt giữa chừng. Viết tiếp CHÍNH XÁC từ chỗ bị ngắt, "
+                "không lặp lại phần đã viết, không thêm lời dẫn hay tiêu đề mới."
+            )},
+        ]
+    return full_text
+
 
 def summarize_document(doc_id: str, by_page_group: Optional[int] = None) -> Dict:
     chunks = _get_sorted_chunks(doc_id)
@@ -202,8 +317,7 @@ def summarize_document(doc_id: str, by_page_group: Optional[int] = None) -> Dict
                 "content": f"Tóm tắt TOÀN BỘ nội dung (trang {page_start}-{page_end}):\n\n{text}",
             },
         ]
-        summary = llm_client.chat_completion(messages, temperature=0.2,
-                                             max_tokens=MAX_TOKENS_SECTION_SUMMARY)
+        summary = _chat_with_continuation(messages, temperature=0.2, max_tokens=MAX_TOKENS_SECTION_SUMMARY)
         section_summaries.append(f"[Trang {page_start}-{page_end}]\n{summary}")
 
     if len(section_summaries) == 1:
@@ -221,8 +335,7 @@ def summarize_document(doc_id: str, by_page_group: Optional[int] = None) -> Dict
             },
             {"role": "user", "content": combined},
         ]
-        final_summary = llm_client.chat_completion(messages, temperature=0.2,
-                                                   max_tokens=MAX_TOKENS_FINAL_SUMMARY)
+        final_summary = _chat_with_continuation(messages, temperature=0.2, max_tokens=MAX_TOKENS_FINAL_SUMMARY)
 
     return {
         "summary": final_summary,
@@ -230,7 +343,7 @@ def summarize_document(doc_id: str, by_page_group: Optional[int] = None) -> Dict
     }
 
 
-# ── FLASHCARD (Generate → Verify) ────────────────────────────────────────────
+# ── FLASHCARD (Generate theo batch → Verify) ─────────────────────────────────
 
 def generate_flashcards(doc_id: str, num_cards: int = 10) -> List[Dict]:
     chunks = _get_sorted_chunks(doc_id)
@@ -238,28 +351,31 @@ def generate_flashcards(doc_id: str, num_cards: int = 10) -> List[Dict]:
         return []
 
     # Sinh nhiều hơn để có dự phòng sau khi loại câu FAIL
-    generate_count = min(num_cards + max(4, num_cards // 3), 50)
-    text = "\n\n".join(c["text"] for c in chunks)[: MAX_CHARS_PER_BATCH * 2]
+    generate_total = min(num_cards + max(4, num_cards // 3), 50)
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"Tạo đúng {generate_count} flashcard dạng Q&A từ nội dung tài liệu. "
-                "Mỗi câu hỏi phải có câu trả lời CHÍNH XÁC và CÓ THỂ KIỂM CHỨNG "
-                "trực tiếp từ nội dung tài liệu — không suy diễn thêm.\n"
-                "CHỈ trả về JSON hợp lệ, KHÔNG thêm chữ nào khác:\n"
-                '[{"question": "...", "answer": "..."}]'
-            ),
-        },
-        {"role": "user", "content": f"Nội dung tài liệu:\n\n{text}"},
-    ]
+    def build_messages(text: str, share: int, page_start: int, page_end: int) -> List[dict]:
+        return [
+            {
+                "role": "system",
+                "content": (
+                    f"Tạo đúng {share} flashcard dạng Q&A từ nội dung tài liệu bên dưới. "
+                    "Mỗi câu hỏi phải có câu trả lời CHÍNH XÁC và CÓ THỂ KIỂM CHỨNG "
+                    "trực tiếp từ nội dung tài liệu — không suy diễn thêm.\n"
+                    "CHỈ trả về JSON hợp lệ, KHÔNG thêm chữ nào khác:\n"
+                    '[{"question": "...", "answer": "..."}]'
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Nội dung tài liệu (trang {page_start}-{page_end}):\n\n{text}",
+            },
+        ]
 
-    raw = llm_client.chat_completion(messages, temperature=0.3,
-                                     max_tokens=MAX_TOKENS_FLASHCARD)
-    candidates = _extract_json(raw)
+    candidates = _generate_across_batches(
+        chunks, generate_total, build_messages, MAX_TOKENS_FLASHCARD
+    )
 
-    # ── Bước VERIFY từng flashcard ──
+    # ── Bước VERIFY từng flashcard (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
         if "question" not in item or "answer" not in item:
@@ -285,37 +401,40 @@ def generate_flashcards(doc_id: str, num_cards: int = 10) -> List[Dict]:
     return verified[:num_cards]
 
 
-# ── QUIZ (Generate → Verify) ─────────────────────────────────────────────────
+# ── QUIZ (Generate theo batch → Verify) ──────────────────────────────────────
 
 def generate_quiz(doc_id: str, num_questions: int = 5, num_choices: int = 4) -> List[Dict]:
     chunks = _get_sorted_chunks(doc_id)
     if not chunks:
         return []
 
-    generate_count = min(num_questions + max(3, num_questions // 2), 30)
-    text   = "\n\n".join(c["text"] for c in chunks)[: MAX_CHARS_PER_BATCH * 2]
+    generate_total = min(num_questions + max(3, num_questions // 2), 30)
     labels = [chr(ord("A") + i) for i in range(num_choices)]
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"Tạo đúng {generate_count} câu hỏi trắc nghiệm, mỗi câu {num_choices} lựa chọn "
-                f"({', '.join(labels)}), 1 đáp án đúng. "
-                "Đáp án đúng PHẢI có thể kiểm chứng trực tiếp từ tài liệu — không suy diễn thêm.\n"
-                "CHỈ trả về JSON hợp lệ, KHÔNG thêm chữ nào khác:\n"
-                '[{"question":"...","choices":[{"label":"A","text":"..."},...], '
-                '"correct_label":"A","explanation":"..."}]'
-            ),
-        },
-        {"role": "user", "content": f"Nội dung tài liệu:\n\n{text}"},
-    ]
+    def build_messages(text: str, share: int, page_start: int, page_end: int) -> List[dict]:
+        return [
+            {
+                "role": "system",
+                "content": (
+                    f"Tạo đúng {share} câu hỏi trắc nghiệm, mỗi câu {num_choices} lựa chọn "
+                    f"({', '.join(labels)}), 1 đáp án đúng. "
+                    "Đáp án đúng PHẢI có thể kiểm chứng trực tiếp từ tài liệu — không suy diễn thêm.\n"
+                    "CHỈ trả về JSON hợp lệ, KHÔNG thêm chữ nào khác:\n"
+                    '[{"question":"...","choices":[{"label":"A","text":"..."},...], '
+                    '"correct_label":"A","explanation":"..."}]'
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Nội dung tài liệu (trang {page_start}-{page_end}):\n\n{text}",
+            },
+        ]
 
-    raw = llm_client.chat_completion(messages, temperature=0.3,
-                                     max_tokens=MAX_TOKENS_QUIZ)
-    candidates = _extract_json(raw)
+    candidates = _generate_across_batches(
+        chunks, generate_total, build_messages, MAX_TOKENS_QUIZ
+    )
 
-    # ── Bước VERIFY từng câu quiz ──
+    # ── Bước VERIFY từng câu quiz (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
         if not {"question", "choices", "correct_label"} <= item.keys():
@@ -340,4 +459,5 @@ def generate_quiz(doc_id: str, num_questions: int = 5, num_choices: int = 4) -> 
         shortage = num_questions - len(verified)
         verified.extend(failed[:shortage])
 
-    return verified[:num_questions]
+    result = verified[:num_questions]
+    return [_shuffle_choices(item) for item in result]
