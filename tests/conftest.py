@@ -4,6 +4,9 @@ import socket
 
 import pytest
 
+from app.services import embedding
+from tests.fakes import FakeEncoder
+
 _AF_UNIX = getattr(socket, "AF_UNIX", None)  # not available on Windows
 
 
@@ -72,3 +75,14 @@ def network_guard(request, monkeypatch):
 
     if attempts:
         pytest.fail("Test tried to use the network:\n" + "\n".join(attempts), pytrace=False)
+
+@pytest.fixture(autouse=True)
+def fake_encoder(monkeypatch):
+    """Replace the real sentence-transformers model with a fast deterministic fake.
+
+    `embed_texts` looks up `get_embedding_model` at call time, so patching it here
+    reaches every caller (documents, rag_pipeline, extras).
+    """
+    encoder = FakeEncoder()
+    monkeypatch.setattr(embedding, "get_embedding_model", lambda: encoder)
+    return encoder
