@@ -4,12 +4,19 @@ Bước 2 (phần a) — Embedding: encode text thành vector bằng model nhỏ
 Model được load 1 lần duy nhất (singleton) để tránh tốn RAM/thời gian load lại mỗi request.
 """
 from functools import lru_cache # Decorator cache kết quả trả về của hàm
-from typing import List
+
+#from typing import List
+
+from typing import TYPE_CHECKING, List
  
 import numpy as np # Thư viện tính toán số/ma trận	
-from sentence_transformers import SentenceTransformer # Thư viện load và chạy model embedding
+
+#from sentence_transformers import SentenceTransformer # Thư viện load và chạy model embedding
 
 from app.config import settings # Đọc settings.EMBEDDING_MODEL (file config)
+
+if TYPE_CHECKING:  # type hints only; the real import is lazy, inside get_embedding_model()
+    from sentence_transformers import SentenceTransformer
 
 '''
 get_embedding_model() — Singleton Pattern:
@@ -24,11 +31,15 @@ khiến mọi request đều chậm như lần đầu tiên, dù model không h�
 '''
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
+def get_embedding_model() -> "SentenceTransformer":
     """
     Trả về instance model đã load, cache lại để dùng xuyên suốt vòng đời app.
     """
+    # Import here so that importing this module does not load torch.
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(settings.EMBEDDING_MODEL)
+
 
 '''
 embed_texts(texts: List[str]) -> np.ndarray:
