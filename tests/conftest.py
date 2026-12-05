@@ -86,3 +86,15 @@ def fake_encoder(monkeypatch):
     encoder = FakeEncoder()
     monkeypatch.setattr(embedding, "get_embedding_model", lambda: encoder)
     return encoder
+
+
+
+@pytest.fixture
+def client():
+    """FastAPI TestClient over the real app. Outbound calls stay blocked by network_guard."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client
