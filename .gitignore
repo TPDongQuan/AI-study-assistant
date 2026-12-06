@@ -5,3 +5,10 @@ __pycache__/
 .env
 storage/*
 !storage/.gitkeep
+
+# test, coverage and lint output
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
