@@ -4,6 +4,8 @@ Upload PDF/DOCX/TXT → hỏi đáp trực tiếp, tóm tắt, sinh flashcard & 
 Pipeline RAG chuẩn: **Ingest → Chunk → Embed (MiniLM) → FAISS → Retrieve → Generate (OpenRouter free LLM)**.
 Backend: **FastAPI** (không dùng Streamlit) + giao diện web tĩnh (HTML/JS thuần) phục vụ luôn tại `/`.
 
+[![CI](https://github.com/TPDongQuan/AI-study-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/TPDongQuan/AI-study-assistant/actions/workflows/ci.yml)
+
 ## Kiến trúc thư mục
 
 ```
