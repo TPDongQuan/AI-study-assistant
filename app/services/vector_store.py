@@ -11,6 +11,7 @@ storage/{doc_id}/info.json -> thông tin tổng quan (filename, số trang, th�
 import json
 import os
 import pickle
+import re
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -24,13 +25,28 @@ from app.services.chunking import Chunk
 _CACHE: Dict[str, Dict] = {}
 
 
+# generate_doc_id() tạo đúng 12 ký tự hex thường. Chỉ nhận đúng dạng đó (allowlist).
+_DOC_ID_RE = re.compile(r"[0-9a-f]{12}")
+
+
+def is_valid_doc_id(doc_id: object) -> bool:
+    """
+    Làm gì: kiểm tra doc_id có đúng dạng do hệ thống tạo ra hay không.
+    doc_id đến từ URL / body request nên KHÔNG được đưa thẳng vào đường dẫn file
+    (".." hoặc đường dẫn tuyệt đối sẽ thoát khỏi STORAGE_DIR).
+    Dùng fullmatch (không dùng "^...$" vì "$" chấp nhận thêm 1 ký tự xuống dòng ở cuối).
+    """
+    return isinstance(doc_id, str) and _DOC_ID_RE.fullmatch(doc_id) is not None
+
+
 def _doc_dir(doc_id: str) -> str:
     """
     Làm gì: trả về đường dẫn thư mục của 1 tài liệu (STORAGE_DIR/doc_id).
-    - Input: doc_id. Output: str.
+    - Input: doc_id. Output: str. Raise ValueError nếu doc_id không hợp lệ.
     """
+    if not is_valid_doc_id(doc_id):
+        raise ValueError(f"doc_id không hợp lệ: {doc_id!r}")
     return os.path.join(settings.STORAGE_DIR, doc_id)
-
 """
 - Làm gì: tạo index cho tài liệu mới, rồi lưu vào RAM và xuống đĩa.
 - Input: doc_id, tên file, list Chunk, ma trận vector (số chunk, dim), số trang. Output: không có (None).
@@ -106,6 +122,8 @@ def get_store(doc_id: str) -> Optional[Dict]:
 
         Thứ tự: RAM → đĩa → None. Hầu hết hàm bên dưới đều gọi hàm này thay vì tự đọc _CACHE.
     """
+    if not is_valid_doc_id(doc_id):
+        return None
     if doc_id in _CACHE:
         return _CACHE[doc_id]
     return _load_from_disk(doc_id)
@@ -158,6 +176,8 @@ def get_info(doc_id: str) -> Optional[Dict]:
     - Làm gì: đọc info.json (tên file, số trang, ngày upload).
     Input: doc_id. Output: dict hoặc None.
     """
+    if not is_valid_doc_id(doc_id):
+        return None
     info_path = os.path.join(_doc_dir(doc_id), "info.json")
     if not os.path.exists(info_path):
         return None
@@ -188,6 +208,8 @@ def delete_document(doc_id: str) -> bool:
     """
     import shutil
 
+    if not is_valid_doc_id(doc_id):
+        return False
     doc_dir = _doc_dir(doc_id)
     if not os.path.isdir(doc_dir):
         return False
