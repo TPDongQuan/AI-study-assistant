@@ -100,11 +100,14 @@ def _generate_across_batches(
 
     1 batch lỗi (JSON hỏng, lỗi mạng...) không làm mất candidate của các
     batch khác — batch đó chỉ đơn giản đóng góp danh sách rỗng.
+    Nhưng nếu MỌI batch đều lỗi, ném lại lỗi đầu tiên: trả danh sách rỗng sẽ
+    che giấu việc LLM đang sập, và API không thể trả 502.
     """
     batches = _batch_chunks(chunks, MAX_CHARS_PER_BATCH)
     total_chars = sum(len(c["text"]) for c in chunks) or 1
 
     per_batch: List[List[dict]] = []
+    errors: List[Exception] = []
     for batch in batches:
         batch_chars = sum(len(c["text"]) for c in batch)
         share = max(1, round(generate_total * batch_chars / total_chars))
@@ -114,9 +117,12 @@ def _generate_across_batches(
             raw = llm_client.chat_completion(messages, temperature=0.3, max_tokens=max_tokens)
             items = _extract_json(raw)
             per_batch.append(items if isinstance(items, list) else [])
-        except Exception:
+        except Exception as e:
+            errors.append(e)
             per_batch.append([])
-
+    # Every batch failed: tell the caller instead of returning [] (hides an LLM outage).
+    if errors and len(errors) == len(batches):
+        raise errors[0]
     # Round-robin: lấy lần lượt 1 câu mỗi batch, xoay vòng, thay vì nối tuần tự
     return [
         item for group in itertools.zip_longest(*per_batch)
