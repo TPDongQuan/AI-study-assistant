@@ -4,7 +4,8 @@ import socket
 
 import pytest
 
-from app.services import embedding
+from app.config import settings
+from app.services import embedding, vector_store
 from tests.fakes import FakeEncoder
 
 _AF_UNIX = getattr(socket, "AF_UNIX", None)  # not available on Windows
@@ -87,6 +88,27 @@ def fake_encoder(monkeypatch):
     monkeypatch.setattr(embedding, "get_embedding_model", lambda: encoder)
     return encoder
 
+
+
+@pytest.fixture(autouse=True)
+def hermetic_settings(tmp_path, monkeypatch):
+    """Point STORAGE_DIR at a private temp folder so tests never touch the real `storage/`.
+
+    `settings` is a module-level singleton that is read at import time, so changing
+    environment variables would be too late: patch the attribute on the object instead.
+    The returned path is a sandbox: its parent is a safe place for "must survive" sentinel files.
+    """
+    storage = tmp_path / "sandbox" / "storage"
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(storage))
+    return storage
+
+
+@pytest.fixture(autouse=True)
+def reset_vector_cache():
+    """`vector_store._CACHE` is global state: empty it so tests cannot leak into each other."""
+    vector_store._CACHE.clear()
+    yield
+    vector_store._CACHE.clear()
 
 
 @pytest.fixture
