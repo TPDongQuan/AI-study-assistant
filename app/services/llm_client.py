@@ -24,6 +24,14 @@ class LLMError(Exception):
     pass
 
 
+def _finish_reason(data: dict) -> str:
+    """Lấy finish_reason của lựa chọn đầu tiên. Phản hồi dị dạng thì trả "unknown" thay vì nổ lỗi."""
+    try:
+        return data["choices"][0].get("finish_reason", "unknown")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return "unknown"
+
+
 def _chat_completion_raw(
     # """
     # Hàm LÕI (tiền tố _ = nội bộ). Thực sự gọi API, trả về (content, finish_reason).
@@ -99,7 +107,14 @@ def _chat_completion_raw(
     if resp.status_code != 200:
         raise LLMError(f"OpenRouter trả lỗi {resp.status_code}: {resp.text[:500]}")
 
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError as e:  # JSONDecodeError của requests là một ValueError
+        raise LLMError(
+            f"Phản hồi OpenRouter không phải JSON hợp lệ: {resp.text[:200]!r}"
+        ) from e
+    if not isinstance(data, dict):
+        raise LLMError(f"Phản hồi OpenRouter không đúng định dạng: {str(data)[:500]}")
 
     # ── 7. Lấy metadata ──
     # `model` trong response là model THỰC SỰ trả lời (có thể là fallback, khác
@@ -110,7 +125,8 @@ def _chat_completion_raw(
     # rỗng thay vì IndexError. finish_reason cho biết VÌ SAO model dừng:
     #   "stop"   = tự kết thúc bình thường
     #   "length" = bị cắt do hết max_tokens
-    finish_reason = (data.get("choices") or [{}])[0].get("finish_reason", "unknown")
+
+    finish_reason = _finish_reason(data)
 
     # ── 8. Trích nội dung câu trả lời ──
     # Tách riêng khỏi bước trên để lỗi "sai định dạng" báo rõ ràng, kèm toàn bộ
@@ -142,6 +158,12 @@ def _chat_completion_raw(
         f"used='{actual_model}', "
         f"finish_reason='{finish_reason}'"
     )
+
+    # strip() bỏ khoảng trắng/xuống dòng thừa đầu cuối.
+    if not isinstance(content, str):
+        raise LLMError(
+            f"Model trả về content không phải chuỗi ({type(content).__name__}): {str(content)[:200]}"
+        )
 
     # strip() bỏ khoảng trắng/xuống dòng thừa đầu cuối.
     return content.strip(), finish_reason
