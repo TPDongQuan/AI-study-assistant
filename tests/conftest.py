@@ -100,6 +100,11 @@ def hermetic_settings(tmp_path, monkeypatch):
     """
     storage = tmp_path / "sandbox" / "storage"
     monkeypatch.setattr(settings, "STORAGE_DIR", str(storage))
+    # Pin the LLM settings too, so a developer's real .env (key, model, fallbacks) can never leak in.
+    monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "OPENROUTER_MODEL", "test/primary")
+    monkeypatch.setattr(settings, "OPENROUTER_BASE_URL", "https://openrouter.test/api/v1")
+    monkeypatch.setattr(settings, "OPENROUTER_FALLBACK_MODELS", "")
     return storage
 
 
