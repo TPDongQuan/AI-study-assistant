@@ -5,8 +5,8 @@ import socket
 import pytest
 
 from app.config import settings
-from app.services import embedding, vector_store
-from tests.fakes import FakeEncoder
+from app.services import embedding, llm_client, vector_store
+from tests.fakes import FakeEncoder, FakeHTTP
 
 _AF_UNIX = getattr(socket, "AF_UNIX", None)  # not available on Windows
 
@@ -114,6 +114,14 @@ def reset_vector_cache():
     vector_store._CACHE.clear()
     yield
     vector_store._CACHE.clear()
+
+
+@pytest.fixture
+def http(monkeypatch):
+    """Replace requests.post inside llm_client with a recorder that answers from a script."""
+    fake = FakeHTTP()
+    monkeypatch.setattr(llm_client.requests, "post", fake.post)
+    return fake
 
 
 @pytest.fixture
