@@ -78,3 +78,48 @@ class FakeHTTP:
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+# Bước 1 — LLM giả trả lời theo loại prompt
+
+# Để làm gì: Một lần sinh flashcard gọi LLM nhiều lần (sinh, rồi verify từng thẻ). LLM giả này nhận ra prompt là "sinh" hay "verify" và trả lời đúng loại. Nhờ vậy test không vỡ khi số lần gọi thay đổi.
+
+# ---------- scripted LLM for flashcard / quiz generation and verification ----------
+
+PASS = '{"result": "PASS", "reason": "matches the text"}'
+FAIL = '{"result": "FAIL", "reason": "contradicts the text"}'
+
+
+class FakeLLM:
+    """Stands in for llm_client.chat_completion and answers by KIND of prompt, not by call order.
+
+    generate:       reply to every generation prompt (a str, or an Exception to raise).
+    verify:         {question: reply} for verify prompts; a question that is not listed gets verify_default.
+    verify_default: reply for every other verify prompt (PASS unless the test says otherwise).
+    If you reword the prompts in extras.py, update the marker in `kind`.
+    """
+
+    def __init__(self, generate, verify=None, verify_default=PASS):
+        self.generate = generate
+        self.verify = verify or {}
+        self.verify_default = verify_default
+        self.calls = []  # (kind, messages), in order
+
+    @staticmethod
+    def kind(messages):
+        return "generate" if messages[0]["content"].startswith("Tạo đúng") else "verify"
+
+    def __call__(self, messages, temperature=0.7, max_tokens=1000, **kwargs):
+        kind = self.kind(messages)
+        self.calls.append((kind, messages))
+        reply = self.generate
+        if kind == "verify":
+            reply = self.verify_default
+            for question, scripted in self.verify.items():
+                if f"CÂU HỎI: {question}\n" in messages[1]["content"]:
+                    reply = scripted
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def count(self, kind):
+        return sum(1 for k, _ in self.calls if k == kind)
