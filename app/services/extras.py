@@ -132,7 +132,51 @@ def _generate_across_batches(
 
 # ── VERIFY (dùng chung cho cả flashcard lẫn quiz) ───────────────────────────
 
-def _verify_flashcard(doc_id: str, question: str, answer: str) -> Tuple[bool, str]:
+def _is_flashcard(item) -> bool:
+    """Candidate từ LLM có đúng dạng {"question": str, "answer": str} không."""
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("question"), str)
+        and isinstance(item.get("answer"), str)
+    )
+
+
+def _is_quiz_question(item) -> bool:
+    """Candidate từ LLM có đủ để verify, xáo và hiển thị không: câu hỏi, các lựa chọn có nhãn và đáp án đúng nằm trong đó."""
+    if not isinstance(item, dict) or not isinstance(item.get("question"), str):
+        return False
+    choices = item.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return False
+    if not all(isinstance(c, dict) and "label" in c and "text" in c for c in choices):
+        return False
+    return any(c["label"] == item.get("correct_label") for c in choices)
+
+
+def _judge(messages: List[dict]) -> Tuple[Optional[bool], str]:
+    """
+    Chạy 1 prompt verify. Trả về (verdict, reason):
+      True  = PASS, False = FAIL,
+      None  = KHÔNG verify được (LLM lỗi, JSON hỏng, kết quả không hiểu được).
+    None khác False: người dùng cần được báo "chưa kiểm chứng", không phải "sai".
+    """
+    try:
+        raw = llm_client.chat_completion(messages, temperature=0.0, max_tokens=MAX_TOKENS_VERIFY)
+        data = _extract_json(raw)
+    except Exception as e:
+        return None, f"Verify lỗi kỹ thuật: {e}"
+    if not isinstance(data, dict):
+        return None, "Verify trả về dữ liệu không đúng định dạng."
+    verdict = str(data.get("result", "")).strip().upper()
+    reason = str(data.get("reason", ""))
+    if verdict == "PASS":
+        return True, reason
+    if verdict == "FAIL":
+        return False, reason
+    return None, f"Verify trả về kết quả không hiểu được: {verdict or 'trống'}."
+
+
+def _verify_flashcard(doc_id: str, question: str, answer: str) -> Tuple[Optional[bool], str]:
     """
     Xác nhận câu trả lời của flashcard có được hỗ trợ bởi tài liệu không.
     Chỉ dùng CÂU HỎI để retrieve (không dùng answer) — nếu dùng cả answer,
@@ -142,8 +186,8 @@ def _verify_flashcard(doc_id: str, question: str, answer: str) -> Tuple[bool, st
     """
     context = _retrieve_context(doc_id, question)
     if not context:
-        # Không tìm được chunk nào → không thể verify → cho qua (benefit of doubt)
-        return True, "Không tìm được chunk để verify, cho qua."
+         # Không tìm được chunk nào → không thể verify → trả None để nơi gọi đánh dấu "chưa kiểm chứng"
+        return None, "Không tìm được chunk để verify."
 
     messages = [
         {
@@ -171,20 +215,12 @@ def _verify_flashcard(doc_id: str, question: str, answer: str) -> Tuple[bool, st
             ),
         },
     ]
-    try:
-        raw = llm_client.chat_completion(messages, temperature=0.0, max_tokens=MAX_TOKENS_VERIFY)
-        data = _extract_json(raw)
-        is_pass = str(data.get("result", "")).upper() == "PASS"
-        reason  = data.get("reason", "")
-        return is_pass, reason
-    except Exception as e:
-        # Nếu verify bị lỗi (network, parse...) → cho qua để không mất hết kết quả
-        return True, f"Verify lỗi kỹ thuật: {e}"
+    return _judge(messages)
 
 
 def _verify_quiz_question(
     doc_id: str, question: str, choices: List[dict], correct_label: str
-) -> Tuple[bool, str]:
+) -> Tuple[Optional[bool], str]:
     """
     Xác nhận đáp án đúng của câu quiz có được hỗ trợ bởi tài liệu không.
     Cũng chỉ dùng CÂU HỎI để retrieve, cùng lý do như _verify_flashcard.
@@ -194,7 +230,7 @@ def _verify_quiz_question(
     )
     context = _retrieve_context(doc_id, question)
     if not context:
-        return True, "Không tìm được chunk để verify, cho qua."
+        return None, "Không tìm được chunk để verify."
 
     choices_str = "\n".join(f"  {c['label']}. {c['text']}" for c in choices)
     messages = [
@@ -221,13 +257,7 @@ def _verify_quiz_question(
             ),
         },
     ]
-    try:
-        raw = llm_client.chat_completion(messages, temperature=0.0, max_tokens=MAX_TOKENS_VERIFY)
-        data = _extract_json(raw)
-        is_pass = str(data.get("result", "")).upper() == "PASS"
-        return is_pass, data.get("reason", "")
-    except Exception as e:
-        return True, f"Verify lỗi kỹ thuật: {e}"
+    return _judge(messages)
 
 
 def _shuffle_choices(item: dict) -> dict:
@@ -384,12 +414,19 @@ def generate_flashcards(doc_id: str, num_cards: int = 10) -> List[Dict]:
     # ── Bước VERIFY từng flashcard (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
-        if "question" not in item or "answer" not in item:
-            continue
+        if not _is_flashcard(item):
+            continue  # candidate dị dạng từ LLM: bỏ qua thay vì làm sập cả request
         q, a = item["question"], item["answer"]
-        is_ok, reason = _verify_flashcard(doc_id, q, a)
-        if is_ok:
+        verdict, reason = _verify_flashcard(doc_id, q, a)
+        if verdict is True:
             verified.append({"question": q, "answer": a})
+        elif verdict is None:
+            # Không verify được (LLM lỗi, thiếu context, kết quả khó hiểu): vẫn giữ thẻ
+            # (benefit of the doubt) nhưng nói rõ, thay vì để nó lọt qua như đã được kiểm tra.
+            verified.append({
+                "question": q,
+                "answer": a + f"\n\n⚠️ Chưa kiểm chứng: không đối chiếu được câu này với tài liệu ({reason}).",
+            })
         else:
             failed.append({"question": q, "answer": a, "reason": reason})
         if len(verified) >= num_cards:
@@ -443,13 +480,20 @@ def generate_quiz(doc_id: str, num_questions: int = 5, num_choices: int = 4) -> 
     # ── Bước VERIFY từng câu quiz (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
-        if not {"question", "choices", "correct_label"} <= item.keys():
-            continue
-        is_ok, reason = _verify_quiz_question(
+        if not _is_quiz_question(item):
+            continue  # candidate dị dạng từ LLM: bỏ qua thay vì làm sập cả request
+        verdict, reason = _verify_quiz_question(
             doc_id, item["question"], item["choices"], item["correct_label"]
         )
-        if is_ok:
+        if verdict is True:
             verified.append(item)
+        elif verdict is None:
+            unverified = dict(item)
+            unverified["explanation"] = (
+                (unverified.get("explanation") or "") +
+                f"\n⚠️ Chưa kiểm chứng: không đối chiếu được đáp án với tài liệu ({reason})."
+            )
+            verified.append(unverified)
         else:
             # Đánh dấu câu bị loại thay vì im lặng bỏ đi
             flagged = dict(item)
