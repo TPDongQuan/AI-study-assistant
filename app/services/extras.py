@@ -12,13 +12,12 @@ Pipeline flashcard/quiz nâng cấp (2 bước):
 
 """
 import itertools
-import json
 import random
-import re
 from typing import Callable, Dict, List, Optional, Tuple
 
 from app.services import llm_client, vector_store
 from app.services.embedding import embed_query
+from app.services.structured import extract_json as _extract_json
 
 MAX_CHARS_PER_BATCH        = 6000
 MAX_TOKENS_SECTION_SUMMARY = 2200
@@ -50,19 +49,7 @@ def _batch_chunks(chunks: List[dict], max_chars: int) -> List[List[dict]]:
     return batches
 
 
-def _extract_json(raw: str):
-    """Trích JSON hợp lệ từ output LLM (bỏ qua markdown fence và text thừa)."""
-    raw = raw.strip()
-    raw = re.sub(r"^```(json)?", "", raw).strip()
-    raw = re.sub(r"```$",        "", raw).strip()
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
-    match = re.search(r"(\[.*\]|\{.*\})", raw, re.DOTALL)
-    if match:
-        return json.loads(match.group(1))
-    raise ValueError(f"Không parse được JSON:\n{raw[:400]}")
+
 
 
 def _retrieve_context(doc_id: str, query: str, top_k: int = VERIFY_TOP_K) -> str:
