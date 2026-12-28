@@ -105,6 +105,7 @@ def hermetic_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "OPENROUTER_MODEL", "test/primary")
     monkeypatch.setattr(settings, "OPENROUTER_BASE_URL", "https://openrouter.test/api/v1")
     monkeypatch.setattr(settings, "OPENROUTER_FALLBACK_MODELS", "")
+    monkeypatch.setattr(settings, "OPENROUTER_AGENT_MODEL", "")
     return storage
 
 
