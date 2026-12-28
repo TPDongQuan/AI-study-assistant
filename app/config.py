@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     OPENROUTER_MODEL: str = "openrouter/free"
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     OPENROUTER_FALLBACK_MODELS: str = ""
+    # Model used by the tool-calling agent. It must support tool calling:
+    # check it with `python -m scripts.probe_tool_calling --model <id>`. Empty = use OPENROUTER_MODEL.
+    OPENROUTER_AGENT_MODEL: str = ""
     APP_NAME: str = "AI Study Note Assistant"
     APP_URL: str = "http://localhost:8000"
 
