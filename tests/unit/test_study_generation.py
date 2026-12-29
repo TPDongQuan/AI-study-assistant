@@ -2,9 +2,16 @@
 import json
 
 import pytest
+from pydantic import BaseModel
 
 from app.services import extras
 from app.services.llm_client import LLMError
+from app.services.structured import StructuredOutputError
+from tests.helpers import script_llm
+
+
+class Card(BaseModel):
+    question: str
 
 
 def make_chunks(*sizes):
@@ -17,27 +24,13 @@ def build_messages(text, share, page_start, page_end):
 
 
 def run(chunks, generate_total=6):
-    return extras._generate_across_batches(chunks, generate_total, build_messages, max_tokens=100)
+    return extras._generate_across_batches(
+        chunks, generate_total, build_messages, max_tokens=100, item_type=Card
+    )
 
 
 def cards(*names):
     return json.dumps([{"question": name} for name in names])
-
-
-def script_llm(monkeypatch, replies):
-    """Make llm_client.chat_completion return (or raise) the given replies, one per call."""
-    queue = list(replies)
-    calls = []
-
-    def fake_chat_completion(messages, temperature=0.7, max_tokens=1000, **kwargs):
-        calls.append(messages)
-        reply = queue.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-    monkeypatch.setattr(extras.llm_client, "chat_completion", fake_chat_completion)
-    return calls
 
 
 def test_candidates_are_interleaved_across_batches(monkeypatch):
@@ -58,10 +51,11 @@ def test_one_failing_batch_does_not_lose_the_others(monkeypatch):
     assert [c["question"] for c in result] == ["B1"]
 
 
-def test_a_reply_that_is_not_a_list_contributes_nothing(monkeypatch):
-    script_llm(monkeypatch, ['{"question": "not a list"}', cards("B1")])
+def test_a_batch_that_keeps_answering_in_the_wrong_format_contributes_nothing(monkeypatch):
+    # The second batch gets an object instead of an array on every attempt (the last reply repeats).
+    script_llm(monkeypatch, [cards("A1"), '{"question": "not a list"}'])
     result = run(make_chunks(4000, 4000))
-    assert [c["question"] for c in result] == ["B1"]
+    assert [c["question"] for c in result] == ["A1"]
 
 
 def test_empty_lists_from_every_batch_are_not_an_error(monkeypatch):
@@ -75,7 +69,7 @@ def test_when_every_batch_fails_the_llm_error_is_raised(monkeypatch):
         run(make_chunks(4000, 4000))
 
 
-def test_when_every_batch_returns_invalid_json_a_value_error_is_raised(monkeypatch):
+def test_when_every_batch_keeps_returning_invalid_json_a_structured_output_error_is_raised(monkeypatch):
     script_llm(monkeypatch, ["nope", "still nope"])
-    with pytest.raises(ValueError):
+    with pytest.raises(StructuredOutputError):
         run(make_chunks(4000, 4000))

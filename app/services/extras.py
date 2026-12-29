@@ -13,10 +13,12 @@ Pipeline flashcard/quiz nâng cấp (2 bước):
 """
 import itertools
 import random
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from app.models.schemas import FlashcardItem, QuizCandidate
 from app.services import llm_client, vector_store
 from app.services.embedding import embed_query
+from app.services.structured import complete_structured
 from app.services.structured import extract_json as _extract_json
 
 MAX_CHARS_PER_BATCH        = 6000
@@ -75,6 +77,7 @@ def _generate_across_batches(
     generate_total: int,
     build_messages: Callable[[str, int, int, int], List[dict]],
     max_tokens: int,
+    item_type: Any,
 ) -> List[dict]:
     """
     Sinh candidate theo từng batch (số lượng phân bổ theo tỉ lệ độ dài batch,
@@ -101,9 +104,8 @@ def _generate_across_batches(
         text = "\n\n".join(c["text"] for c in batch)
         messages = build_messages(text, share, batch[0]["page"], batch[-1]["page"])
         try:
-            raw = llm_client.chat_completion(messages, temperature=0.3, max_tokens=max_tokens)
-            items = _extract_json(raw)
-            per_batch.append(items if isinstance(items, list) else [])
+            items = complete_structured(messages, item_type, temperature=0.3, max_tokens=max_tokens)
+            per_batch.append([item.model_dump() for item in items])
         except Exception as e:
             errors.append(e)
             per_batch.append([])
@@ -119,25 +121,6 @@ def _generate_across_batches(
 
 # ── VERIFY (dùng chung cho cả flashcard lẫn quiz) ───────────────────────────
 
-def _is_flashcard(item) -> bool:
-    """Candidate từ LLM có đúng dạng {"question": str, "answer": str} không."""
-    return (
-        isinstance(item, dict)
-        and isinstance(item.get("question"), str)
-        and isinstance(item.get("answer"), str)
-    )
-
-
-def _is_quiz_question(item) -> bool:
-    """Candidate từ LLM có đủ để verify, xáo và hiển thị không: câu hỏi, các lựa chọn có nhãn và đáp án đúng nằm trong đó."""
-    if not isinstance(item, dict) or not isinstance(item.get("question"), str):
-        return False
-    choices = item.get("choices")
-    if not isinstance(choices, list) or not choices:
-        return False
-    if not all(isinstance(c, dict) and "label" in c and "text" in c for c in choices):
-        return False
-    return any(c["label"] == item.get("correct_label") for c in choices)
 
 
 def _judge(messages: List[dict]) -> Tuple[Optional[bool], str]:
@@ -395,14 +378,12 @@ def generate_flashcards(doc_id: str, num_cards: int = 10) -> List[Dict]:
         ]
 
     candidates = _generate_across_batches(
-        chunks, generate_total, build_messages, MAX_TOKENS_FLASHCARD
+        chunks, generate_total, build_messages, MAX_TOKENS_FLASHCARD, FlashcardItem
     )
 
     # ── Bước VERIFY từng flashcard (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
-        if not _is_flashcard(item):
-            continue  # candidate dị dạng từ LLM: bỏ qua thay vì làm sập cả request
         q, a = item["question"], item["answer"]
         verdict, reason = _verify_flashcard(doc_id, q, a)
         if verdict is True:
@@ -461,14 +442,12 @@ def generate_quiz(doc_id: str, num_questions: int = 5, num_choices: int = 4) -> 
         ]
 
     candidates = _generate_across_batches(
-        chunks, generate_total, build_messages, MAX_TOKENS_QUIZ
+        chunks, generate_total, build_messages, MAX_TOKENS_QUIZ, QuizCandidate
     )
 
     # ── Bước VERIFY từng câu quiz (candidate đã round-robin đều theo tài liệu) ──
     verified, failed = [], []
     for item in candidates:
-        if not _is_quiz_question(item):
-            continue  # candidate dị dạng từ LLM: bỏ qua thay vì làm sập cả request
         verdict, reason = _verify_quiz_question(
             doc_id, item["question"], item["choices"], item["correct_label"]
         )

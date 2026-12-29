@@ -122,6 +122,7 @@ BAD_QUIZ_ITEMS = {
     "missing correct_label": {"question": "Q9", "choices": [{"label": "A", "text": "x"}]},
     "choices is not a list": {"question": "Q9", "choices": "A,B", "correct_label": "A"},
     "empty choices": {"question": "Q9", "choices": [], "correct_label": "A"},
+    "a single choice": {"question": "Q9", "choices": [{"label": "A", "text": "x"}], "correct_label": "A"},
     "choice without label": {"question": "Q9", "choices": [{"text": "x"}], "correct_label": "A"},
     "choice is not a dict": {"question": "Q9", "choices": ["x"], "correct_label": "A"},
     "correct label matches no choice": {

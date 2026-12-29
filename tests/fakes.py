@@ -92,7 +92,8 @@ FAIL = '{"result": "FAIL", "reason": "contradicts the text"}'
 class FakeLLM:
     """Stands in for llm_client.chat_completion and answers by KIND of prompt, not by call order.
 
-    generate:       reply to every generation prompt (a str, or an Exception to raise).
+    generate:       reply to every generation prompt (a str, or an Exception to raise), or a list of those:
+                    one reply per generation call, and the last one repeats.
     verify:         {question: reply} for verify prompts; a question that is not listed gets verify_default.
     verify_default: reply for every other verify prompt (PASS unless the test says otherwise).
     If you reword the prompts in extras.py, update the marker in `kind`.
@@ -112,6 +113,8 @@ class FakeLLM:
         kind = self.kind(messages)
         self.calls.append((kind, messages))
         reply = self.generate
+        if kind == "generate" and isinstance(reply, list):
+            reply = reply[min(self.count("generate") - 1, len(reply) - 1)]
         if kind == "verify":
             reply = self.verify_default
             for question, scripted in self.verify.items():
