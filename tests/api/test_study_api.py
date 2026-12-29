@@ -58,13 +58,14 @@ def test_when_the_llm_is_down_the_answer_is_a_502_not_an_empty_200(client, monke
 
 
 @pytest.mark.parametrize("path", ["/study/flashcards", "/study/quiz"])
-def test_an_llm_reply_that_is_not_json_is_a_502(client, monkeypatch, path):
+def test_an_llm_reply_that_is_not_json_is_asked_again_and_then_a_502(client, monkeypatch, path):
     doc_id = upload_notes(client)
-    install_llm(monkeypatch, generate="Sorry, I cannot do that.")
+    llm = install_llm(monkeypatch, generate="Sorry, I cannot do that.")
 
     response = client.post(path, json={"doc_id": doc_id})
 
     assert response.status_code == 502
+    assert llm.count("generate") == 3  # the first reply plus two retries
 
 
 @pytest.mark.parametrize("path", ["/study/summary", "/study/flashcards", "/study/quiz"])

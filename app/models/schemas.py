@@ -2,7 +2,7 @@
 Định nghĩa các Pydantic model (request/response schema) dùng cho API.
 """
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # Documents
@@ -96,6 +96,19 @@ class QuizQuestion(BaseModel):
     choices: List[QuizChoice]
     correct_label: str
     explanation: Optional[str] = None
+
+
+class QuizCandidate(QuizQuestion):
+    """A quiz question as the LLM wrote it. Stricter than the API model: it needs at least two
+    choices, and the correct label must be the label of one of them."""
+
+    choices: List[QuizChoice] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _correct_label_is_one_of_the_choices(self):
+        if self.correct_label not in {choice.label for choice in self.choices}:
+            raise ValueError("correct_label must be the label of one of the choices")
+        return self
 
 
 class QuizRequest(BaseModel):
