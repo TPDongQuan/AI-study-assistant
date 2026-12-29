@@ -1,8 +1,8 @@
 """
 Bước 4 (phần LLM) — Client gọi OpenRouter (https://openrouter.ai).
 
-File này là lớp giao tiếp duy nhất với LLM của project. 
-Các service như tóm tắt, flashcard, quiz và verify không tự gọi HTTP. Chúng chỉ gọi chat_completion(...) và nhận về text. 
+File này là lớp giao tiếp duy nhất với LLM của project.
+Các service như tóm tắt, flashcard, quiz và verify không tự gọi HTTP. Chúng chỉ gọi chat_completion(...) và nhận về text.
 Tách riêng như vậy có 3 lợi ích:
 Đổi provider hoặc model chỉ sửa một nơi.
 Xử lý lỗi, header, fallback model nằm tập trung.
@@ -32,65 +32,32 @@ def _finish_reason(data: dict) -> str:
         return "unknown"
 
 
-def _chat_completion_raw(
-    # """
-    # Hàm LÕI (tiền tố _ = nội bộ). Thực sự gọi API, trả về (content, finish_reason).
-    # Hai hàm public bên dưới đều dựa vào hàm này, nên logic gọi API chỉ viết 1 lần.
-    # """
+def _post_chat(payload: dict) -> dict:
+    """
+    POST `payload` to OpenRouter's chat/completions and return the parsed JSON body (always a dict).
 
-    messages: List[dict],
-    temperature: float,
-    max_tokens: int,
-    model: Optional[str],
-) -> Tuple[str, str]:
+    Every call to the provider (plain text and tool calling) goes through here, so the key check,
+    headers, timeout and error handling live in one place. Every failure becomes an LLMError.
     """
     # ── 1. Kiểm tra cấu hình trước khi gọi mạng ──
     # Fail sớm: không có key thì gọi API chắc chắn lỗi 401. Báo thẳng nguyên
     # nhân (kèm link lấy key) dễ debug hơn một lỗi HTTP khó hiểu.
-    """
     if not settings.OPENROUTER_API_KEY:
         raise LLMError(
             "Chưa cấu hình OPENROUTER_API_KEY trong file .env. "
             "Lấy key miễn phí tại https://openrouter.ai/keys"
         )
-     # ── 2. Dựng URL và header ──
-    url = f"{settings.OPENROUTER_BASE_URL}/chat/completions" # endpoint chuẩn OpenAI-compatible
+
+    # ── 2. Dựng URL và header ──
+    url = f"{settings.OPENROUTER_BASE_URL}/chat/completions"  # endpoint chuẩn OpenAI-compatible
     headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}", # xác thực
-        "Content-Type": "application/json", # body gửi là JSON
-        "HTTP-Referer": settings.APP_URL, # tùy chọn: OpenRouter dùng để nhận diện app
-        "X-Title": settings.APP_NAME, # tùy chọn: tên app hiển thị trên dashboard
+        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",  # xác thực
+        "Content-Type": "application/json",  # body gửi là JSON
+        "HTTP-Referer": settings.APP_URL,  # tùy chọn: OpenRouter dùng để nhận diện app
+        "X-Title": settings.APP_NAME,  # tùy chọn: tên app hiển thị trên dashboard
     }
 
-    # ── 3. Chọn model chính và danh sách model dự phòng ──
-    # `model or ...`: nếu nơi gọi truyền model cụ thể thì dùng, không thì dùng
-    # model mặc định trong config.
-    primary_model = model or settings.OPENROUTER_MODEL
-
-    # OPENROUTER_FALLBACK_MODELS là 1 chuỗi ngăn cách bằng dấu phẩy
-    # ("modelA, modelB"). Tách thành list, strip khoảng trắng, bỏ phần tử rỗng.
-    fallback_models = [
-        m.strip()
-        for m in settings.OPENROUTER_FALLBACK_MODELS.split(",")
-        if m.strip()
-    ]
-
-    # ── 4. Body request ──
-    payload = {
-        "model": primary_model,
-        "messages": messages, # list {"role": ..., "content": ...}
-        "temperature": temperature, # # 0.0 = ổn định/ít sáng tạo (verify); 0.3 = sinh nội dung
-        "max_tokens": max_tokens, # giới hạn độ dài output
-    }
-
-    # Chỉ gửi "models" khi có fallback. Đây là cơ chế của OpenRouter: model
-    # chính lỗi/rate-limit thì tự chuyển sang model kế tiếp. Rất hữu ích khi
-    # dùng model free vì chúng hay bị giới hạn.
-
-    if fallback_models:
-        payload["models"] = fallback_models
-
-    # ── 5. Gọi API, bắt lỗi mạng ──
+    # ── 3. Gọi API, bắt lỗi mạng ──
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=60)
         # timeout=60: không có timeout thì request có thể treo vô hạn và làm
@@ -101,7 +68,7 @@ def _chat_completion_raw(
         # chỉ thấy LLMError với thông báo tiếng Việt dễ hiểu.
         raise LLMError(f"Không thể kết nối tới OpenRouter: {e}") from e
 
-    # ── 6. Kiểm tra HTTP status ──
+    # ── 4. Kiểm tra HTTP status ──
     # Khác 200 (401 sai key, 402 hết credit, 429 rate limit, 5xx...) → báo lỗi
     # kèm tối đa 500 ký tự body để thấy lý do mà không in cả đoạn dài.
     if resp.status_code != 200:
@@ -115,20 +82,66 @@ def _chat_completion_raw(
         ) from e
     if not isinstance(data, dict):
         raise LLMError(f"Phản hồi OpenRouter không đúng định dạng: {str(data)[:500]}")
+    return data
 
-    # ── 7. Lấy metadata ──
+
+def _log_used_model(requested: str, actual: str, finish_reason: str) -> None:
+    # Useful with fallbacks: shows which model really answered and whether the reply was cut off.
+    print(f"[OpenRouter] requested='{requested}', used='{actual}', finish_reason='{finish_reason}'")
+
+
+def _chat_completion_raw(
+    # """
+    # Hàm LÕI (tiền tố _ = nội bộ). Thực sự gọi API, trả về (content, finish_reason).
+    # Hai hàm public bên dưới đều dựa vào hàm này, nên logic gọi API chỉ viết 1 lần.
+    # """
+
+    messages: List[dict],
+    temperature: float,
+    max_tokens: int,
+    model: Optional[str],
+) -> Tuple[str, str]:
+    # ── 1. Chọn model chính và danh sách model dự phòng ──
+    # `model or ...`: nếu nơi gọi truyền model cụ thể thì dùng, không thì dùng
+    # model mặc định trong config.
+    primary_model = model or settings.OPENROUTER_MODEL
+
+    # OPENROUTER_FALLBACK_MODELS là 1 chuỗi ngăn cách bằng dấu phẩy
+    # ("modelA, modelB"). Tách thành list, strip khoảng trắng, bỏ phần tử rỗng.
+    fallback_models = [
+        m.strip()
+        for m in settings.OPENROUTER_FALLBACK_MODELS.split(",")
+        if m.strip()
+    ]
+
+    # ── 2. Body request ──
+    payload = {
+        "model": primary_model,
+        "messages": messages,  # list {"role": ..., "content": ...}
+        "temperature": temperature,  # 0.0 = ổn định/ít sáng tạo (verify); 0.3 = sinh nội dung
+        "max_tokens": max_tokens,  # giới hạn độ dài output
+    }
+
+    # Chỉ gửi "models" khi có fallback. Đây là cơ chế của OpenRouter: model
+    # chính lỗi/rate-limit thì tự chuyển sang model kế tiếp. Rất hữu ích khi
+    # dùng model free vì chúng hay bị giới hạn.
+    if fallback_models:
+        payload["models"] = fallback_models
+
+    # ── 3. Gọi API (key, header, mạng, HTTP status, JSON: xem _post_chat) ──
+    data = _post_chat(payload)
+
+    # ── 4. Lấy metadata ──
     # `model` trong response là model THỰC SỰ trả lời (có thể là fallback, khác
     # model đã yêu cầu) → dùng để log.
     actual_model = data.get("model", "unknown")
 
-    # (data.get("choices") or [{}])[0]: nếu choices thiếu/rỗng thì dùng dict
-    # rỗng thay vì IndexError. finish_reason cho biết VÌ SAO model dừng:
+    # finish_reason cho biết VÌ SAO model dừng:
     #   "stop"   = tự kết thúc bình thường
     #   "length" = bị cắt do hết max_tokens
-
     finish_reason = _finish_reason(data)
 
-    # ── 8. Trích nội dung câu trả lời ──
+    # ── 5. Trích nội dung câu trả lời ──
     # Tách riêng khỏi bước trên để lỗi "sai định dạng" báo rõ ràng, kèm toàn bộ
     # `data` để xem provider trả gì.
     try:
@@ -136,7 +149,7 @@ def _chat_completion_raw(
     except (KeyError, IndexError, TypeError) as e:
         raise LLMError(f"Phản hồi OpenRouter không đúng định dạng: {data}") from e
 
-    # ── 9. Xử lý content = null ──
+    # ── 6. Xử lý content = null ──
     # Có thể xảy ra khi model bị rate-limit, không tìm được model free, hoặc
     # prompt bị từ chối. Nếu không chặn ở đây, `content.strip()` bên dưới sẽ
     # ném AttributeError khó hiểu. Thông báo kèm model đã dùng để biết model
@@ -150,14 +163,8 @@ def _chat_completion_raw(
             f"fallbacks={fallback_models}"
         )
 
-    # ── 10. Log để theo dõi ──
-    # Quan trọng khi có fallback: biết model nào thật sự trả lời và có bị cắt không.
-    print(
-        f"[OpenRouter] "
-        f"requested='{primary_model}', "
-        f"used='{actual_model}', "
-        f"finish_reason='{finish_reason}'"
-    )
+    # ── 7. Log để theo dõi ──
+    _log_used_model(primary_model, actual_model, finish_reason)
 
     # strip() bỏ khoảng trắng/xuống dòng thừa đầu cuối.
     if not isinstance(content, str):
@@ -165,7 +172,6 @@ def _chat_completion_raw(
             f"Model trả về content không phải chuỗi ({type(content).__name__}): {str(content)[:200]}"
         )
 
-    # strip() bỏ khoảng trắng/xuống dòng thừa đầu cuối.
     return content.strip(), finish_reason
 
 
@@ -186,7 +192,7 @@ def chat_completion(
     `_` ở `content, _` nghĩa là bỏ finish_reason vì không cần.
 """
 def chat_completion_with_finish_reason(
-    
+
     messages: List[dict],
     temperature: float = 0.3,
     max_tokens: int = 1024,
