@@ -9,7 +9,9 @@ Xử lý lỗi, header, fallback model nằm tập trung.
 Các file khác không cần biết OpenRouter hoạt động thế nào.
 
 """
-from typing import List, Optional, Tuple
+import json
+from dataclasses import dataclass
+from typing import Any, List, Optional, Tuple
 
 import requests
 
@@ -204,3 +206,150 @@ def chat_completion_with_finish_reason(
     tiếp bản tóm tắt bị ngắt giữa chừng), thay vì đoán qua dấu câu cuối.
     """
     return _chat_completion_raw(messages, temperature, max_tokens, model)
+
+# ───────────────────────── Tool calling ─────────────────────────
+# For the agent: send a list of tools along with the messages. The model answers with text, with tool
+# calls, or with both.
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool the model asked for. `error` explains why the arguments are unusable (else None)."""
+
+    id: str
+    name: str
+    arguments: dict
+    error: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ToolReply:
+    """What the model answered: text, tool calls, or both. `model` is the model that really answered."""
+
+    content: str
+    tool_calls: List[ToolCall]
+    finish_reason: str
+    model: str
+
+    def assistant_message(self) -> dict:
+        """The assistant turn to append to `messages` before the tool results.
+
+        Arguments are written back as valid JSON text (an unusable call becomes {}), so the next request
+        is never rejected because of something the model sent earlier.
+        """
+        message = {"role": "assistant", "content": self.content}
+        if self.tool_calls:
+            message["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)},
+                }
+                for call in self.tool_calls
+            ]
+        return message
+
+
+def _parse_arguments(raw: Any) -> Tuple[dict, Optional[str]]:
+    """Turn the `arguments` of a tool call into a dict. Returns (arguments, None) or ({}, reason).
+
+    Per the API it is a JSON string, but models also send a dict, an empty string or null for a call
+    without arguments. The reason is written for the model, which sees it in the tool result and can retry.
+    """
+    if raw is None:
+        return {}, None
+    if isinstance(raw, dict):
+        return raw, None
+    if not isinstance(raw, str):
+        return {}, f"arguments must be a JSON object, got {type(raw).__name__}"
+    if not raw.strip():
+        return {}, None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return {}, f"arguments are not valid JSON: {raw[:100]!r}"
+    if not isinstance(parsed, dict):
+        return {}, f"arguments must be a JSON object, got {type(parsed).__name__}"
+    return parsed, None
+
+
+def _parse_tool_call(raw: Any) -> ToolCall:
+    # Without an id there is no way to send a tool result back, so this is a provider failure (LLMError).
+    # Broken arguments are different: they go into ToolCall.error so the agent can tell the model.
+    try:
+        call_id = raw["id"]
+        function = raw["function"]
+        name = function["name"]
+    except (KeyError, TypeError) as e:
+        raise LLMError(f"Tool call sai định dạng: {str(raw)[:200]}") from e
+    if not isinstance(call_id, str) or not call_id or not isinstance(name, str) or not name:
+        raise LLMError(f"Tool call thiếu id hoặc tên tool: {str(raw)[:200]}")
+    arguments, error = _parse_arguments(function.get("arguments"))
+    return ToolCall(call_id, name, arguments, error)
+
+
+def chat_with_tools(
+    messages: List[dict],
+    tools: List[dict],
+    *,
+    tool_choice: Any = "auto",
+    temperature: float = 0.0,
+    max_tokens: int = 2000,
+    model: Optional[str] = None,
+    strict_routing: bool = True,
+) -> ToolReply:
+    """
+    Send `messages` together with `tools` (OpenAI format: {"type": "function", "function": {...}}).
+
+    Model: `model`, else OPENROUTER_AGENT_MODEL, else OPENROUTER_MODEL.
+    No fallback list is sent: a fallback model without tool support would silently turn the agent into a
+    plain chatbot. strict_routing=True sends provider.require_parameters so OpenRouter only picks providers
+    that support `tools` (404 if there is none; `python -m scripts.probe_tool_calling --no-strict` compares).
+    """
+    if not tools:
+        raise ValueError("chat_with_tools needs at least one tool; use chat_completion for plain text")
+
+    used_model = model or settings.OPENROUTER_AGENT_MODEL or settings.OPENROUTER_MODEL
+    payload = {
+        "model": used_model,
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": tool_choice,
+        "temperature": temperature,
+        "max_tokens": max_tokens,  # reasoning models spend tokens thinking before they call the tool
+    }
+    if strict_routing:
+        payload["provider"] = {"require_parameters": True}
+
+    data = _post_chat(payload)
+
+    actual_model = data.get("model", "unknown")
+    finish_reason = _finish_reason(data)
+    try:
+        message = data["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError) as e:
+        raise LLMError(f"Phản hồi OpenRouter không đúng định dạng: {data}") from e
+    if not isinstance(message, dict):
+        raise LLMError(f"Phản hồi OpenRouter không đúng định dạng: {data}")
+
+    # When a model calls tools its `content` is usually null. Unlike in chat_completion, that is not an error.
+    raw_calls = message.get("tool_calls") or []
+    if not isinstance(raw_calls, list):
+        raise LLMError(f"tool_calls không phải danh sách: {str(raw_calls)[:200]}")
+    tool_calls = [_parse_tool_call(raw) for raw in raw_calls]
+
+    content = message.get("content")
+    if content is None:
+        content = ""
+    if not isinstance(content, str):
+        raise LLMError(f"Model trả về content không phải chuỗi ({type(content).__name__}): {str(content)[:200]}")
+    content = content.strip()
+
+    if not tool_calls and not content:
+        raise LLMError(
+            f"Model không trả về tool call cũng không có nội dung "
+            f"(finish_reason='{finish_reason}', actual_model='{actual_model}')"
+        )
+
+    _log_used_model(used_model, actual_model, finish_reason)
+    return ToolReply(content, tool_calls, finish_reason, actual_model)
