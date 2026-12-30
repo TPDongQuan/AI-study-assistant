@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import chat, documents, study_tools
+from app.routers import agent, chat, documents, study_tools
 
 app = FastAPI(
     title="AI Study/Note Assistant",
@@ -27,6 +27,7 @@ app.add_middleware(
 app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(study_tools.router)
+app.include_router(agent.router)
 
 
 @app.get("/api/health", tags=["health"])

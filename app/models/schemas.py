@@ -1,7 +1,7 @@
 """
 Định nghĩa các Pydantic model (request/response schema) dùng cho API.
 """
-from typing import List, Optional
+from typing import Any, List, Optional
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -120,3 +120,22 @@ class QuizRequest(BaseModel):
 class QuizResponse(BaseModel):
     doc_id: str
     questions: List[QuizQuestion]
+
+# Agent
+class AgentRequest(BaseModel):
+    doc_id: str = Field(..., description="ID tài liệu đã upload")
+    question: str = Field(..., min_length=1, max_length=2000, description="Câu hỏi hoặc yêu cầu của người dùng")
+
+
+class AgentStep(BaseModel):
+    tool: str = Field(..., description="Tên tool mà model đã gọi")
+    arguments: dict = Field(..., description="Tham số model đã gửi cho tool")
+    ok: bool = Field(..., description="False nếu tool báo lỗi (khi đó xem `error`)")
+    output: Any = Field(None, description="Dữ liệu tool trả về (đoạn văn, flashcard, câu quiz, bản tóm tắt)")
+    error: Optional[str] = None
+
+
+class AgentResponse(BaseModel):
+    answer: str
+    steps: List[AgentStep] = Field(..., description="Mọi lần gọi tool, theo thứ tự")
+    model: str = Field(..., description="Model đã thực sự trả lời")
