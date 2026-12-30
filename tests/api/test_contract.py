@@ -4,6 +4,7 @@
 # update this set on purpose: the frontend and the README depend on these paths.
 EXPECTED_ROUTES = {
     ("GET", "/api/health"),
+    ("POST", "/agent/ask"),
     ("POST", "/chat/ask"),
     ("GET", "/documents"),
     ("POST", "/documents/upload"),
