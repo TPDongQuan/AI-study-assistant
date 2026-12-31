@@ -22,13 +22,19 @@ ai-study-assistant/
 │   │   ├── vector_store.py    # Bước 2: FAISS index (lưu RAM + persist ra đĩa)
 │   │   ├── llm_client.py      # Bước 4: gọi OpenRouter (thay Ollama)
 │   │   ├── rag_pipeline.py    # Bước 3+4: retrieval + prompt + generate có trích nguồn
-│   │   └── extras.py          # Bước 5: tóm tắt / flashcard / quiz
+│   │   ├── extras.py          # Bước 5: tóm tắt / flashcard / quiz
+│   │   ├── structured.py      # read and validate JSON from the LLM (Pydantic), retry on a bad format
+│   │   ├── agent_tools.py     # the 4 agent tools + Pydantic argument models (also the tool JSON schemas)
+│   │   └── agent.py           # agent loop: model <-> tools, step limits
 │   ├── routers/
 │   │   ├── documents.py      # POST /documents/upload, GET /documents, DELETE /documents/{id}
 │   │   ├── chat.py           # POST /chat/ask
-│   │   └── study_tools.py    # POST /study/summary /flashcards /quiz
+│   │   ├── study_tools.py    # POST /study/summary /flashcards /quiz
+│   │   └── agent.py          # POST /agent/ask
 │   └── utils/
 │       └── file_utils.py
+├── scripts/
+│   └── probe_tool_calling.py # manual check: does an OpenRouter model support tool calling?
 ├── static/
 │   └── index.html            # UI web — không cần build, mở thẳng qua FastAPI
 ├── storage/                  # FAISS index + metadata từng tài liệu (tự sinh khi upload)
@@ -140,3 +146,70 @@ Chỉnh số thẻ muốn tạo (mặc định 10, ô 'Số thẻ'), bấm 'Tạ
 Chỉnh số câu hỏi và số lựa chọn mỗi câu (mặc định 5 câu, 4 lựa chọn), bấm 'Tạo quiz'. Bấm vào 1 đáp án — hệ thống tô xanh đáp án đúng, tô đỏ nếu bạn chọn sai, kèm giải thích ngắn bên dưới.
 7. Đổi/xoá tài liệu khi cần
 Muốn làm việc với tài liệu khác, chỉ cần bấm thẻ tài liệu khác trong sidebar hoặc upload file mới. Muốn xoá tài liệu cũ (giải phóng dung lượng storage/), bấm nút 'Xoá' nhỏ ở góc thẻ tài liệu đó.
+
+
+## 8. Agent: tool calling (`POST /agent/ask`)
+
+`/chat/ask` always runs the same fixed pipeline: retrieve, then answer. `/agent/ask` lets the model decide. It is given four tools, calls the ones it needs (several, one after another, if necessary), reads their results and then answers.
+
+| Tool | What it does | Arguments |
+|---|---|---|
+| `search_document` | Returns the passages most relevant to a query, with their page numbers | `query`, `top_k` (1-8, default 4) |
+| `make_flashcards` | Question-and-answer cards, made and verified by the same code as `/study/flashcards` | `num_cards` (1-15, default 5) |
+| `make_quiz` | Multiple-choice questions, same code as `/study/quiz` | `num_questions` (1-10, default 5), `num_choices` (2-6, default 4) |
+| `summarize` | Map-reduce summary of the whole document, same code as `/study/summary` | none |
+
+```bash
+curl -X POST http://localhost:8000/agent/ask \
+  -H "Content-Type: application/json" \
+  -d '{"doc_id": "abcd1234ef56", "question": "Where does photosynthesis take place?"}'
+```
+
+Response from a real run with `nvidia/nemotron-3.5-lightning:free` (the `output` text is shortened):
+
+```json
+{
+  "answer": "Photosynthesis takes place in the chloroplast. (p. 1)",
+  "steps": [
+    {
+      "tool": "search_document",
+      "arguments": {"query": "photosynthesis location", "top_k": 4},
+      "ok": true,
+      "output": [{"page": 1, "chunk_id": 0, "text": "Photosynthesis takes place in the chloroplast. ..."}],
+      "error": null
+    }
+  ],
+  "model": "nvidia/nemotron-3.5-lightning:free"
+}
+```
+
+`steps` lists every tool call in order, with its full output. Flashcards and quiz questions therefore reach the client exactly as generated: the model only says what it made. A question that needs no tool (for example "hi") has `"steps": []`.
+
+### How it works
+
+1. The model receives a system prompt, the question and the four tool definitions. The JSON schema of each tool is generated from a Pydantic model. The same model validates the arguments that the LLM sends back, so schema and validation cannot drift apart.
+2. If the model asks for tools, the server validates the arguments, runs the tools and sends the results back to the model. This repeats.
+3. It stops when the model answers in plain text.
+
+### Design notes
+
+- **The server chooses the document.** No tool has a `doc_id` argument (an extra one is ignored), so the model cannot read another document.
+- **Tool errors go back to the model.** Expected failures (bad arguments, an unknown tool, nothing to work on, the LLM failing inside a tool) are returned as `{"ok": false, "error": ...}`. The model can fix its call or tell the user, and the step appears in `steps` with `ok: false`. A bug inside a tool is not hidden: the request fails.
+- **Limits per question.** 5 model calls, 6 tool runs, and 8000 characters of one tool result shown to the model (the response keeps the full output). The last model call may not use tools and is told to give its final answer.
+- **No junk answers.** A model that still asks for tools on the last call, or writes a tool call as text instead of answering, produces a `502` and not a `200` with a meaningless answer.
+
+| Status | When |
+|---|---|
+| `404` | unknown document |
+| `422` | invalid request (empty question, or more than 2000 characters) |
+| `502` | the LLM provider failed, or the model gave no usable answer |
+
+### Choosing the model
+
+Set `OPENROUTER_AGENT_MODEL` in `.env`. The model must support tool calling. Left empty, the agent uses `OPENROUTER_MODEL`, and the default `openrouter/free` can route to a model without tool support. The agent asks OpenRouter to use only providers that support tools, so a model without such a provider fails with a clear error. To check a model before using it:
+
+```bash
+python -m scripts.probe_tool_calling --model nvidia/nemotron-3.5-lightning:free --runs 3
+```
+
+The agent is tested without network access or an API key: the model is scripted, while the tools and the vector store are real. See `tests/unit/test_agent_tools.py`, `tests/unit/test_agent.py` and `tests/api/test_agent_api.py`.
