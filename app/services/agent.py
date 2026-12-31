@@ -32,6 +32,13 @@ SYSTEM_PROMPT = (
     "- Answer in the language of the user's question and keep the answer short."
 )
 
+# Sent before the last call, which may not use tools. Without it a model that was told "call search_document first"
+# sometimes writes the call as text instead of answering.
+FINAL_TURN_NOTICE = (
+    "You cannot call tools any more. Write your final answer now, in plain text, using only what you have "
+    "already found. If that is not enough to answer, say so."
+)
+
 
 class AgentError(LLMError):
     """The model never gave an answer. It is an LLMError, so the API answers 502."""
@@ -63,7 +70,15 @@ def _tool_message(call_id: str, output: Any, error: Optional[str]) -> dict:
     return {"role": "tool", "tool_call_id": call_id, "content": text}
 
 
+def _written_as_a_tool_call(text: str) -> bool:
+    """True for an 'answer' like search_document(query="x"): a model that may not call a tool can write the call as text."""
+    start = text.lstrip()
+    return any(start.startswith(f"{name}(") for name in agent_tools.TOOLS)
+
+
 def _result(reply: llm_client.ToolReply, steps: List[dict]) -> dict:
+    if _written_as_a_tool_call(reply.content):
+        raise AgentError(f"Model viết lời gọi tool thành chữ thay vì trả lời (model='{reply.model}')")
     return {"answer": reply.content, "steps": steps, "model": reply.model}
 
 
@@ -101,6 +116,7 @@ def run_agent(doc_id: str, question: str, max_steps: int = MAX_STEPS) -> dict:
             )
 
     # Last turn: no tools allowed, the model must answer with what it has.
+    messages.append({"role": "user", "content": FINAL_TURN_NOTICE})
     reply = llm_client.chat_with_tools(messages, definitions, tool_choice="none")
     if reply.tool_calls:
         raise AgentError(f"Model vẫn đòi gọi tool ở lượt cuối thay vì trả lời (model='{reply.model}')")

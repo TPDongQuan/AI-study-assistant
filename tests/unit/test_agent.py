@@ -319,3 +319,69 @@ def test_an_llm_failure_between_turns_is_not_swallowed(doc, monkeypatch):
 
     with pytest.raises(LLMError, match="502"):
         run_agent(DOC, "x")
+
+
+
+
+# ---------- the last turn: tools are gone, the model must really answer ----------
+
+
+def test_the_last_turn_tells_the_model_it_can_no_longer_use_tools(doc, monkeypatch):
+    calls = script_agent(monkeypatch, [tool_reply(SEARCH_MOON), text_reply("Answer from what I found.")])
+
+    run_agent(DOC, "x", max_steps=2)
+
+    assert calls[-1]["messages"][-1] == {"role": "user", "content": agent.FINAL_TURN_NOTICE}
+
+
+def test_the_notice_is_also_sent_when_there_is_only_one_step(doc, monkeypatch):
+    calls = script_agent(monkeypatch, [text_reply("Direct answer.")])
+
+    run_agent(DOC, "x", max_steps=1)
+
+    assert [m["role"] for m in calls[0]["messages"]] == ["system", "user", "user"]
+    assert calls[0]["messages"][-1]["content"] == agent.FINAL_TURN_NOTICE
+
+
+def test_the_notice_is_not_sent_while_the_model_may_still_use_tools(doc, monkeypatch):
+    calls = script_agent(
+        monkeypatch,
+        [tool_reply(SEARCH_MOON), tool_reply(SEARCH_MOON), text_reply("done")],
+    )
+
+    run_agent(DOC, "x", max_steps=3)
+
+    for call in calls[:-1]:
+        assert all(m.get("content") != agent.FINAL_TURN_NOTICE for m in call["messages"])
+
+
+# ---------- a tool call written as text is not an answer ----------
+
+WRITTEN_AS_TEXT = {
+    "search call": 'search_document(query="photosynthesis")',
+    "call with spaces around it": '  \n make_flashcards(num_cards=2)\n',
+    "call without arguments": "summarize()",
+}
+
+
+@pytest.mark.parametrize("text", WRITTEN_AS_TEXT.values(), ids=WRITTEN_AS_TEXT.keys())
+def test_a_last_turn_answer_that_is_a_tool_call_written_as_text_is_an_agent_error(doc, monkeypatch, text):
+    script_agent(monkeypatch, [text_reply(text)])
+
+    with pytest.raises(AgentError, match="test/agent"):
+        run_agent(DOC, "x", max_steps=1)
+
+
+def test_the_same_goes_for_an_answer_on_a_turn_where_tools_were_allowed(doc, monkeypatch):
+    script_agent(monkeypatch, [text_reply('search_document(query="x")')])
+
+    with pytest.raises(AgentError):
+        run_agent(DOC, "x", max_steps=3)
+
+
+def test_an_answer_that_only_mentions_a_tool_name_is_a_normal_answer(doc, monkeypatch):
+    script_agent(monkeypatch, [text_reply("search_document found it: the chloroplast (p. 1).")])
+
+    result = run_agent(DOC, "x")
+
+    assert result["answer"] == "search_document found it: the chloroplast (p. 1)."
