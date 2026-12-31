@@ -131,3 +131,12 @@ def test_an_invalid_request_is_a_422_and_the_model_is_never_called(client, monke
 
     assert response.status_code == 422
     assert calls == []
+
+def test_a_model_that_writes_the_tool_call_as_text_is_a_502_not_a_200_with_junk(client, monkeypatch):
+    doc_id = upload_notes(client)
+    script_agent(monkeypatch, [text_reply('search_document(query="photosynthesis")')])
+
+    response = ask(client, doc_id)
+
+    assert response.status_code == 502
+    assert "lời gọi tool" in response.json()["detail"]
